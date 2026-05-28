@@ -4,7 +4,7 @@ from typing import Dict, Optional
 import logging
 import re
 
-import pdfplumber
+from excel_automation.pdf_text_extractor import extract_pdf_text
 
 logger = logging.getLogger(__name__)
 
@@ -100,12 +100,7 @@ class PDFPOParser:
             raise RuntimeError(f"Không thể đọc file PDF: File không tồn tại: {file_path}")
 
         try:
-            full_text = ""
-            with pdfplumber.open(str(path)) as pdf:
-                for page in pdf.pages:
-                    page_text = page.extract_text()
-                    if page_text:
-                        full_text += page_text + "\n"
+            full_text = extract_pdf_text(str(path))
         except Exception as e:
             logger.error(f"Lỗi khi đọc file PDF: {e}")
             raise RuntimeError(f"Không thể đọc file PDF: {str(e)}")
