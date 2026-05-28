@@ -43,6 +43,7 @@ class Settings:
     PDF_OCR_LANGUAGE: str = os.getenv("PDF_OCR_LANGUAGE", "eng").strip() or "eng"
     PDF_OCR_DPI: int = int(os.getenv("PDF_OCR_DPI", "150"))
     PDF_OCR_WORKERS: int = int(os.getenv("PDF_OCR_WORKERS", "4"))
+    PDF_TESSDATA_PATH: str = os.getenv("PDF_TESSDATA_PATH", "").strip()
     
     DATE_FORMAT: str = os.getenv("DATE_FORMAT", "%Y-%m-%d")
     DATETIME_FORMAT: str = os.getenv("DATETIME_FORMAT", "%Y-%m-%d %H:%M:%S")

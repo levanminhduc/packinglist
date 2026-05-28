@@ -6,6 +6,7 @@ pytesseract path stays as fallback and compatibility surface.
 """
 
 import logging
+import os
 import shutil
 from pathlib import Path
 from typing import Callable, Optional
@@ -41,6 +42,15 @@ def _get_liteparse_class():
     from liteparse import LiteParse
 
     return LiteParse
+
+
+def _get_tessdata_path() -> Optional[str]:
+    configured = getattr(settings, "PDF_TESSDATA_PATH", "").strip()
+    return configured or os.getenv("TESSDATA_PREFIX", "").strip() or None
+
+
+def _has_usable_text(text: str) -> bool:
+    return bool(text and text.strip())
 
 
 def _exception_chain(exc: BaseException):
@@ -128,13 +138,15 @@ def _format_liteparse_result(result, on_progress: Optional[Callable] = None) -> 
 def _extract_with_liteparse(
     path: Path,
     on_progress: Optional[Callable] = None,
+    ocr_enabled: Optional[bool] = None,
 ) -> str:
     LiteParse = _get_liteparse_class()
     parser = LiteParse(
-        ocr_enabled=settings.PDF_OCR_ENABLED,
+        ocr_enabled=settings.PDF_OCR_ENABLED if ocr_enabled is None else ocr_enabled,
         ocr_language=settings.PDF_OCR_LANGUAGE,
         dpi=settings.PDF_OCR_DPI,
         num_workers=settings.PDF_OCR_WORKERS,
+        tessdata_path=_get_tessdata_path(),
         quiet=True,
     )
     result = parser.parse(str(path))
@@ -288,10 +300,27 @@ def extract_pdf_text(
 
     liteparse_error = None
     try:
-        return _extract_with_liteparse(path, on_progress=on_progress)
+        text = _extract_with_liteparse(path, on_progress=on_progress, ocr_enabled=False)
+        if _has_usable_text(text):
+            return text
     except Exception as exc:
         liteparse_error = exc
         logger.warning(f"LiteParse failed for {path}; falling back to pdfplumber: {exc}")
+
+    tessdata_path = _get_tessdata_path()
+    if settings.PDF_OCR_ENABLED and tessdata_path:
+        try:
+            text = _extract_with_liteparse(path, on_progress=on_progress, ocr_enabled=True)
+            if _has_usable_text(text):
+                return text
+            logger.warning(
+                f"LiteParse OCR returned empty text for {path}; falling back to pdfplumber"
+            )
+        except Exception as exc:
+            liteparse_error = exc
+            logger.warning(
+                f"LiteParse OCR failed for {path}; falling back to pdfplumber: {exc}"
+            )
 
     try:
         return _extract_with_pdfplumber(path, on_progress=on_progress)

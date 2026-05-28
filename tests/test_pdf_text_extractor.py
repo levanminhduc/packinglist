@@ -78,7 +78,7 @@ def test_liteparse_preserves_blank_page_markers(tmp_path, monkeypatch):
 def test_auto_falls_back_to_pdfplumber_when_liteparse_fails(tmp_path, monkeypatch):
     pdf_path = _sample_pdf(tmp_path)
 
-    def fail_liteparse(path, on_progress=None):
+    def fail_liteparse(path, on_progress=None, ocr_enabled=None):
         raise RuntimeError("native parser failed")
 
     monkeypatch.setattr(extractor, "_extract_with_liteparse", fail_liteparse)
@@ -91,6 +91,51 @@ def test_auto_falls_back_to_pdfplumber_when_liteparse_fails(tmp_path, monkeypatc
     result = extractor.extract_pdf_text(pdf_path, engine="auto")
 
     assert result == "--- Trang 1 ---\nfallback text"
+
+
+def test_auto_falls_back_on_empty_liteparse_output_without_tessdata(tmp_path, monkeypatch):
+    pdf_path = _sample_pdf(tmp_path)
+    liteparse_calls = []
+    fallback = MagicMock(return_value="--- Trang 1 ---\nfallback text")
+
+    def empty_liteparse(path, on_progress=None, ocr_enabled=None):
+        liteparse_calls.append(ocr_enabled)
+        return ""
+
+    monkeypatch.setattr(extractor, "_extract_with_liteparse", empty_liteparse)
+    monkeypatch.setattr(extractor, "_extract_with_pdfplumber", fallback)
+    monkeypatch.setattr(extractor.settings, "PDF_OCR_ENABLED", True)
+    monkeypatch.setattr(extractor.settings, "PDF_TESSDATA_PATH", "")
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+
+    result = extractor.extract_pdf_text(pdf_path, engine="auto")
+
+    assert result == "--- Trang 1 ---\nfallback text"
+    assert liteparse_calls == [False]
+    fallback.assert_called_once()
+
+
+def test_auto_tries_liteparse_ocr_when_tessdata_configured(tmp_path, monkeypatch):
+    pdf_path = _sample_pdf(tmp_path)
+    liteparse_calls = []
+    fallback = MagicMock(return_value="--- Trang 1 ---\nfallback text")
+
+    def liteparse(path, on_progress=None, ocr_enabled=None):
+        liteparse_calls.append(ocr_enabled)
+        if ocr_enabled:
+            return "--- Trang 1 ---\nocr text"
+        return ""
+
+    monkeypatch.setattr(extractor, "_extract_with_liteparse", liteparse)
+    monkeypatch.setattr(extractor, "_extract_with_pdfplumber", fallback)
+    monkeypatch.setattr(extractor.settings, "PDF_OCR_ENABLED", True)
+    monkeypatch.setattr(extractor.settings, "PDF_TESSDATA_PATH", "C:/tessdata")
+
+    result = extractor.extract_pdf_text(pdf_path, engine="auto")
+
+    assert result == "--- Trang 1 ---\nocr text"
+    assert liteparse_calls == [False, True]
+    fallback.assert_not_called()
 
 
 def test_liteparse_engine_does_not_fallback_to_pdfplumber(tmp_path, monkeypatch):
@@ -145,7 +190,9 @@ def test_auto_pdfplumber_password_fallback_error_is_normalized(tmp_path, monkeyp
     monkeypatch.setattr(
         extractor,
         "_extract_with_liteparse",
-        lambda path, on_progress=None: (_ for _ in ()).throw(RuntimeError("native parser failed")),
+        lambda path, on_progress=None, ocr_enabled=None: (_ for _ in ()).throw(
+            RuntimeError("native parser failed")
+        ),
     )
     monkeypatch.setattr(
         extractor,
@@ -188,6 +235,23 @@ def test_ocr_language_setting_is_passed_to_liteparse(tmp_path, monkeypatch):
     assert result == "--- Trang 1 ---\nXin chao"
     _, kwargs = fake_liteparse.call_args
     assert kwargs["ocr_language"] == "vie"
+
+
+def test_liteparse_engine_passes_configured_tessdata_path(tmp_path, monkeypatch):
+    pdf_path = _sample_pdf(tmp_path)
+    fake_parser = MagicMock()
+    fake_parser.parse.return_value = SimpleNamespace(text="OCR text", pages=[])
+    fake_liteparse = MagicMock(return_value=fake_parser)
+    monkeypatch.setattr(extractor, "_get_liteparse_class", lambda: fake_liteparse)
+    monkeypatch.setattr(extractor.settings, "PDF_TESSDATA_PATH", "C:/tessdata")
+    monkeypatch.setattr(extractor.settings, "PDF_OCR_ENABLED", True)
+
+    result = extractor.extract_pdf_text(pdf_path, engine="liteparse")
+
+    assert result == "--- Trang 1 ---\nOCR text"
+    _, kwargs = fake_liteparse.call_args
+    assert kwargs["tessdata_path"] == "C:/tessdata"
+    assert kwargs["ocr_enabled"] is True
 
 
 def test_invalid_engine_raises_value_error(tmp_path):
