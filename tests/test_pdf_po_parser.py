@@ -121,6 +121,11 @@ class TestOrdertotalExtraction:
         result = PDFPOParser._extract_ordertotal(text)
         assert result == 1030
 
+    def test_extract_ordertotal_liteparse_spacing(self):
+        text = "Order total                          1030                            20898.70     USD\n"
+        result = PDFPOParser._extract_ordertotal(text)
+        assert result == 1030
+
     def test_extract_ordertotal_not_found(self):
         text = "Some random text without ordertotal\n"
         result = PDFPOParser._extract_ordertotal(text)

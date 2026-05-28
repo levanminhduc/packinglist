@@ -86,7 +86,7 @@ class PDFPOParser:
 
     @staticmethod
     def _extract_ordertotal(full_text: str) -> Optional[int]:
-        pattern = r'Ordertotal\s+(\d+)\s+'
+        pattern = r'Order\s*total\s+(\d+)\s+'
         match = re.search(pattern, full_text)
         if not match:
             logger.warning("Không tìm thấy dòng Ordertotal trong PDF")
