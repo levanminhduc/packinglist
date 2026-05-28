@@ -115,6 +115,30 @@ def test_auto_falls_back_on_empty_liteparse_output_without_tessdata(tmp_path, mo
     fallback.assert_called_once()
 
 
+def test_auto_falls_back_on_marker_only_liteparse_output_without_tessdata(
+    tmp_path, monkeypatch
+):
+    pdf_path = _sample_pdf(tmp_path)
+    liteparse_calls = []
+    fallback = MagicMock(return_value="--- Trang 1 ---\nfallback text")
+
+    def marker_only_liteparse(path, on_progress=None, ocr_enabled=None):
+        liteparse_calls.append(ocr_enabled)
+        return "--- Trang 1 ---\n\n--- Trang 2 ---\n"
+
+    monkeypatch.setattr(extractor, "_extract_with_liteparse", marker_only_liteparse)
+    monkeypatch.setattr(extractor, "_extract_with_pdfplumber", fallback)
+    monkeypatch.setattr(extractor.settings, "PDF_OCR_ENABLED", True)
+    monkeypatch.setattr(extractor.settings, "PDF_TESSDATA_PATH", "")
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+
+    result = extractor.extract_pdf_text(pdf_path, engine="auto")
+
+    assert result == "--- Trang 1 ---\nfallback text"
+    assert liteparse_calls == [False]
+    fallback.assert_called_once()
+
+
 def test_auto_tries_liteparse_ocr_when_tessdata_configured(tmp_path, monkeypatch):
     pdf_path = _sample_pdf(tmp_path)
     liteparse_calls = []
@@ -136,6 +160,29 @@ def test_auto_tries_liteparse_ocr_when_tessdata_configured(tmp_path, monkeypatch
     assert result == "--- Trang 1 ---\nocr text"
     assert liteparse_calls == [False, True]
     fallback.assert_not_called()
+
+
+def test_auto_falls_back_when_liteparse_ocr_output_is_marker_only(
+    tmp_path, monkeypatch
+):
+    pdf_path = _sample_pdf(tmp_path)
+    liteparse_calls = []
+    fallback = MagicMock(return_value="--- Trang 1 ---\nfallback text")
+
+    def marker_only_liteparse(path, on_progress=None, ocr_enabled=None):
+        liteparse_calls.append(ocr_enabled)
+        return "--- Trang 1 ---\n\n--- Trang 2 ---\n"
+
+    monkeypatch.setattr(extractor, "_extract_with_liteparse", marker_only_liteparse)
+    monkeypatch.setattr(extractor, "_extract_with_pdfplumber", fallback)
+    monkeypatch.setattr(extractor.settings, "PDF_OCR_ENABLED", True)
+    monkeypatch.setattr(extractor.settings, "PDF_TESSDATA_PATH", "C:/tessdata")
+
+    result = extractor.extract_pdf_text(pdf_path, engine="auto")
+
+    assert result == "--- Trang 1 ---\nfallback text"
+    assert liteparse_calls == [False, True]
+    fallback.assert_called_once()
 
 
 def test_liteparse_engine_does_not_fallback_to_pdfplumber(tmp_path, monkeypatch):

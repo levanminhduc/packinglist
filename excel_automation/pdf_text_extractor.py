@@ -7,6 +7,7 @@ pytesseract path stays as fallback and compatibility surface.
 
 import logging
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Callable, Optional
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 MIN_TEXT_LENGTH = 10
 VALID_ENGINES = {"auto", "liteparse", "pdfplumber"}
+PAGE_MARKER_PATTERN = re.compile(r"^---\s*Trang\s+\d+\s*---$")
 
 
 def _validate_pdf_path(file_path: str) -> Path:
@@ -50,7 +52,14 @@ def _get_tessdata_path() -> Optional[str]:
 
 
 def _has_usable_text(text: str) -> bool:
-    return bool(text and text.strip())
+    if not text:
+        return False
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped and not PAGE_MARKER_PATTERN.match(stripped):
+            return True
+    return False
 
 
 def _exception_chain(exc: BaseException):
