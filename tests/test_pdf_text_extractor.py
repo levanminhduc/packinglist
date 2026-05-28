@@ -57,6 +57,24 @@ def test_liteparse_success_falls_back_to_result_text_when_pages_missing(tmp_path
     assert result == "--- Trang 1 ---\nCombined text only"
 
 
+def test_liteparse_preserves_blank_page_markers(tmp_path, monkeypatch):
+    pdf_path = _sample_pdf(tmp_path)
+    fake_parser = MagicMock()
+    fake_parser.parse.return_value = SimpleNamespace(
+        text="Second page",
+        pages=[
+            SimpleNamespace(page_num=1, text=""),
+            SimpleNamespace(page_num=2, text="Second page"),
+        ],
+    )
+    fake_liteparse = MagicMock(return_value=fake_parser)
+    monkeypatch.setattr(extractor, "_get_liteparse_class", lambda: fake_liteparse)
+
+    result = extractor.extract_pdf_text(pdf_path, engine="liteparse")
+
+    assert result == "--- Trang 1 ---\n\n--- Trang 2 ---\nSecond page"
+
+
 def test_auto_falls_back_to_pdfplumber_when_liteparse_fails(tmp_path, monkeypatch):
     pdf_path = _sample_pdf(tmp_path)
 

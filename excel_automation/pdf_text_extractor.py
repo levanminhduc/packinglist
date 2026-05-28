@@ -94,14 +94,13 @@ def _page_text_from_liteparse_page(page) -> str:
 
 
 def _with_page_markers(page_texts: list[str]) -> str:
-    non_empty_pages = [text.strip() for text in page_texts if text and text.strip()]
-    if not non_empty_pages:
+    if not page_texts:
         return ""
 
     parts = []
-    for index, text in enumerate(non_empty_pages, start=1):
+    for index, text in enumerate(page_texts, start=1):
         parts.append(f"--- Trang {index} ---")
-        parts.append(text)
+        parts.append(text.strip() if text else "")
     return "\n".join(parts)
 
 
