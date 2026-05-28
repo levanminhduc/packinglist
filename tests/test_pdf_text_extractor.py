@@ -93,6 +93,22 @@ def test_auto_falls_back_to_pdfplumber_when_liteparse_fails(tmp_path, monkeypatc
     assert result == "--- Trang 1 ---\nfallback text"
 
 
+def test_liteparse_engine_does_not_fallback_to_pdfplumber(tmp_path, monkeypatch):
+    pdf_path = _sample_pdf(tmp_path)
+    fallback = MagicMock(return_value="--- Trang 1 ---\nfallback text")
+
+    def fail_liteparse(path, on_progress=None):
+        raise RuntimeError("native parser failed")
+
+    monkeypatch.setattr(extractor, "_extract_with_liteparse", fail_liteparse)
+    monkeypatch.setattr(extractor, "_extract_with_pdfplumber", fallback)
+
+    with pytest.raises(RuntimeError, match="LiteParse"):
+        extractor.extract_pdf_text(pdf_path, engine="liteparse")
+
+    fallback.assert_not_called()
+
+
 def test_auto_falls_back_when_liteparse_is_not_importable(tmp_path, monkeypatch):
     pdf_path = _sample_pdf(tmp_path)
 
@@ -109,6 +125,54 @@ def test_auto_falls_back_when_liteparse_is_not_importable(tmp_path, monkeypatch)
     result = extractor.extract_pdf_text(pdf_path, engine="auto")
 
     assert result == "--- Trang 1 ---\nlegacy text"
+
+
+def test_liteparse_password_error_is_normalized(tmp_path, monkeypatch):
+    pdf_path = _sample_pdf(tmp_path)
+
+    def fail_liteparse(path, on_progress=None):
+        raise RuntimeError("password required")
+
+    monkeypatch.setattr(extractor, "_extract_with_liteparse", fail_liteparse)
+
+    with pytest.raises(RuntimeError, match="[Pp]assword|mật khẩu"):
+        extractor.extract_pdf_text(pdf_path, engine="liteparse")
+
+
+def test_auto_pdfplumber_password_fallback_error_is_normalized(tmp_path, monkeypatch):
+    pdf_path = _sample_pdf(tmp_path)
+
+    monkeypatch.setattr(
+        extractor,
+        "_extract_with_liteparse",
+        lambda path, on_progress=None: (_ for _ in ()).throw(RuntimeError("native parser failed")),
+    )
+    monkeypatch.setattr(
+        extractor,
+        "_extract_with_pdfplumber",
+        lambda path, on_progress=None: (_ for _ in ()).throw(RuntimeError("encrypted pdf")),
+    )
+
+    with pytest.raises(RuntimeError, match="[Pp]assword|mật khẩu"):
+        extractor.extract_pdf_text(pdf_path, engine="auto")
+
+
+def test_liteparse_incorrect_generic_error_is_not_password_normalized(tmp_path, monkeypatch):
+    pdf_path = _sample_pdf(tmp_path)
+
+    def fail_liteparse(path, on_progress=None):
+        raise RuntimeError("incorrect xref table")
+
+    monkeypatch.setattr(extractor, "_extract_with_liteparse", fail_liteparse)
+
+    with pytest.raises(RuntimeError) as exc_info:
+        extractor.extract_pdf_text(pdf_path, engine="liteparse")
+
+    message = str(exc_info.value)
+    assert "LiteParse" in message
+    assert "incorrect xref table" in message
+    assert "password" not in message.lower()
+    assert "mật khẩu" not in message.lower()
 
 
 def test_ocr_language_setting_is_passed_to_liteparse(tmp_path, monkeypatch):

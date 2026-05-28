@@ -56,14 +56,16 @@ def _is_password_error(exc: BaseException) -> bool:
     for current in _exception_chain(exc):
         name = type(current).__name__.lower()
         msg = str(current).lower()
-        if (
-            "password" in name
-            or "password" in msg
+        has_password_context = (
+            "password" in msg
             or "encrypted" in msg
-            or "incorrect" in name
-            or "incorrect" in msg
             or "mật khẩu" in msg
             or "mat khau" in msg
+        )
+        if (
+            "password" in name
+            or "incorrect" in name
+            or has_password_context
         ):
             return True
     return False
