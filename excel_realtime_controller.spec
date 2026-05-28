@@ -3,15 +3,18 @@
 import os
 import sys
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
 
 block_cipher = None
 
 project_root = os.path.abspath('.')
+liteparse_binaries = collect_dynamic_libs('liteparse')
+liteparse_hiddenimports = collect_submodules('liteparse')
 
 a = Analysis(
     ['excel_realtime_controller.py'],
     pathex=[project_root],
-    binaries=[],
+    binaries=liteparse_binaries,
     datas=[
         ('config', 'config'),
         ('data/template_configs', 'data/template_configs'),
@@ -79,7 +82,7 @@ a = Analysis(
         'liteparse',
         'PIL',
         'PIL.Image',
-    ],
+    ] + liteparse_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
