@@ -91,10 +91,11 @@ class TestExtractPageText:
         from unittest.mock import patch
         page = MagicMock()
         page.extract_text.return_value = ""
-        with patch("excel_automation.pdf_reader.check_ocr_available",
-                   return_value={"tesseract": False, "poppler": False}):
+        with patch("excel_automation.pdf_text_extractor.check_ocr_available",
+                   return_value={"tesseract": False, "poppler": True}):
             result = extract_page_text(page, page_number=3)
-        assert "Trang 3" in result or "trang 3" in result
+        assert "Trang 3" in result
+        assert "Tesseract" in result
 
 
 import pdfplumber
