@@ -1407,29 +1407,56 @@ class ExcelRealtimeController:
         written_count = 0
         hidden_count = 0
         selected_sizes = []
+        inserted_rows: List[Tuple[str, int]] = []
 
         def run_write_steps(start_from: int = 3):
-            nonlocal written_count, hidden_count, selected_sizes
+            nonlocal written_count, hidden_count, selected_sizes, inserted_rows
             try:
                 if start_from <= 3:
                     progress.start_step(3)
-                    po_manager = POUpdateManager(self.config)
-                    po_manager.update_po_bulk(self.com_manager.worksheet, po)
+                    current_sizes = self.com_manager.scan_sizes()
+                    missing_sizes = [
+                        size for size in size_quantities.keys()
+                        if size not in current_sizes
+                    ]
+                    if missing_sizes:
+                        inserted_rows = self.com_manager.insert_missing_size_rows(missing_sizes)
+                        self._scan_sizes()
                     progress.complete_step(3)
+
+                    if inserted_rows:
+                        inserted_lines = "\n".join(
+                            f"  • Size {size} → dòng {row}"
+                            for size, row in inserted_rows
+                        )
+                        messagebox.showinfo(
+                            "Đã chèn dòng size mới",
+                            f"Đã chèn {len(inserted_rows)} dòng mới vào sheet:\n\n"
+                            f"{inserted_lines}\n\n"
+                            f"Công thức dòng tổng (TOT QTY per Ctn) đã được cập nhật.\n"
+                            f"Vui lòng kiểm tra lại thông số các dòng vừa chèn.",
+                            parent=progress.dialog
+                        )
 
                 if start_from <= 4:
                     progress.start_step(4)
-                    color_manager = ColorCodeUpdateManager(self.config)
-                    color_manager.update_color_code_bulk(self.com_manager.worksheet, color)
+                    po_manager = POUpdateManager(self.config)
+                    po_manager.update_po_bulk(self.com_manager.worksheet, po)
                     progress.complete_step(4)
 
                 if start_from <= 5:
                     progress.start_step(5)
-                    self._apply_imported_sizes(size_quantities)
+                    color_manager = ColorCodeUpdateManager(self.config)
+                    color_manager.update_color_code_bulk(self.com_manager.worksheet, color)
                     progress.complete_step(5)
 
                 if start_from <= 6:
                     progress.start_step(6)
+                    self._apply_imported_sizes(size_quantities)
+                    progress.complete_step(6)
+
+                if start_from <= 7:
+                    progress.start_step(7)
                     selected_sizes = [
                         size for size in size_quantities.keys()
                         if size in self.checkboxes
@@ -1463,28 +1490,34 @@ class ExcelRealtimeController:
                         self.root.after_cancel(self._auto_save_timer_id)
                         self._auto_save_timer_id = None
                         self._auto_save_pending = False
-                    progress.complete_step(6)
+                    progress.complete_step(7)
 
-                if start_from <= 7:
-                    progress.start_step(7)
+                if start_from <= 8:
+                    progress.start_step(8)
                     if not selected_sizes:
                         selected_sizes = [
                             size for size in size_quantities.keys()
                             if size in self.checkboxes
                         ]
                     hidden_count = self.com_manager.hide_rows_realtime(selected_sizes)
-                    progress.complete_step(7)
+                    progress.complete_step(8)
 
-                progress.start_step(8)
+                progress.start_step(9)
                 self._update_po_color_display()
                 self._update_box_count_display()
-                progress.complete_step(8)
+                progress.complete_step(9)
 
                 progress.finish()
 
                 self.status_label.config(
                     text=f"Import thành công: PO={po}, Color={color}, {len(size_quantities)} sizes"
                 )
+                inserted_note = ""
+                if inserted_rows:
+                    inserted_note = (
+                        f"Đã chèn {len(inserted_rows)} dòng mới: "
+                        f"{', '.join(size for size, _ in inserted_rows)}\n"
+                    )
                 messagebox.showinfo(
                     "Thành Công",
                     f"Đã import PO từ PDF:\n\n"
@@ -1492,6 +1525,7 @@ class ExcelRealtimeController:
                     f"Color: {color}\n"
                     f"Sizes: {len(size_quantities)}\n"
                     f"Total Qty: {sum(size_quantities.values()):,}\n"
+                    f"{inserted_note}"
                     f"Đã ghi {written_count} cells vào Excel\n"
                     f"Đã ẩn {hidden_count} dòng"
                 )

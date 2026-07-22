@@ -6,7 +6,7 @@ import os
 import shutil
 from pathlib import Path
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Tuple
 import logging
 
 logger = logging.getLogger(__name__)
@@ -168,6 +168,27 @@ def get_size_sort_key(size: str) -> tuple:
             return (2, size)
 
     return (2, size)
+
+
+def find_size_insert_row(row_sizes: List[Tuple[int, str]], new_size: str) -> Optional[int]:
+    """
+    Tìm dòng cần chèn size mới để giữ thứ tự tăng dần.
+
+    Args:
+        row_sizes: Danh sách (số dòng, size đã chuẩn hóa) theo thứ tự dòng tăng dần
+        new_size: Size mới đã chuẩn hóa
+
+    Returns:
+        Số dòng cần chèn vào (dòng hiện tại sẽ bị đẩy xuống),
+        hoặc None nếu size mới lớn hơn tất cả size hiện có
+    """
+    new_key = get_size_sort_key(new_size)
+
+    for row, size in row_sizes:
+        if get_size_sort_key(size) > new_key:
+            return row
+
+    return None
 
 
 def get_timestamp(format_string: str = "%Y%m%d_%H%M%S") -> str:

@@ -6,8 +6,14 @@ from ui.pdf_import_dialog import ImportProgressDialog
 
 class TestImportProgressDialogSteps(unittest.TestCase):
 
-    def test_steps_count_is_9(self):
-        assert len(ImportProgressDialog.STEPS) == 9
+    def test_steps_count_is_10(self):
+        assert len(ImportProgressDialog.STEPS) == 10
+
+    def test_insert_step_exists_before_po_write(self):
+        idx_insert = ImportProgressDialog.STEPS.index("Chèn dòng size thiếu")
+        idx_po = ImportProgressDialog.STEPS.index("Ghi PO vào Excel")
+        assert idx_insert == 3
+        assert idx_insert < idx_po
 
     def test_step_weights_count_matches_steps(self):
         assert len(ImportProgressDialog.STEP_WEIGHTS) == len(ImportProgressDialog.STEPS)

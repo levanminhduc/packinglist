@@ -5,6 +5,7 @@ import logging
 
 from excel_automation.pdf_po_parser import PDFPOData
 from excel_automation.dialog_config_manager import DialogConfigManager
+from excel_automation.utils import get_size_sort_key
 
 logger = logging.getLogger(__name__)
 
@@ -181,18 +182,28 @@ class PDFImportDialog:
     def _on_size_edited(self, original_size: str) -> None:
         entry = self.size_entries[original_size]
         new_value = entry.get().strip()
-        label = self.status_labels[original_size]
 
         if new_value in self.available_sizes:
-            label.configure(text="✅ Khớp", foreground="#2e7d32")
             self.size_checkboxes[original_size].set(True)
-        else:
-            label.configure(text="⚠️ Chỉ có trong PDF", foreground="#c62828")
 
+        self._update_size_status(original_size)
         self._recalculate_totals()
 
     def _on_check_changed(self, size: str) -> None:
+        self._update_size_status(size)
         self._recalculate_totals()
+
+    def _update_size_status(self, original_size: str) -> None:
+        entry = self.size_entries[original_size]
+        current_value = entry.get().strip()
+        label = self.status_labels[original_size]
+
+        if current_value in self.available_sizes:
+            label.configure(text="✅ Khớp", foreground="#2e7d32")
+        elif self.size_checkboxes[original_size].get():
+            label.configure(text="➕ Sẽ chèn dòng mới", foreground="#e65100")
+        else:
+            label.configure(text="⚠️ Chỉ có trong PDF", foreground="#c62828")
 
     def _recalculate_totals(self) -> None:
         checked_total = sum(
@@ -275,12 +286,23 @@ class PDFImportDialog:
             return
 
         total = sum(confirmed_sizes.values())
+        sizes_to_insert = sorted(
+            [s for s in confirmed_sizes if s not in self.available_sizes],
+            key=get_size_sort_key
+        )
+        insert_note = ""
+        if sizes_to_insert:
+            insert_note = (
+                f"➕ Sẽ chèn {len(sizes_to_insert)} dòng mới cho size: "
+                f"{', '.join(sizes_to_insert)}\n"
+            )
         confirm_msg = (
             f"Xác nhận import vào Excel:\n\n"
             f"PO: {po}\n"
             f"Color: {color}\n"
             f"Sizes: {len(confirmed_sizes)} size\n"
-            f"Total Qty: {total:,}\n\n"
+            f"Total Qty: {total:,}\n"
+            f"{insert_note}\n"
             f"Tiếp tục?"
         )
         if messagebox.askyesno("Xác nhận Import", confirm_msg, parent=self.dialog):
@@ -311,6 +333,7 @@ class ImportProgressDialog:
         "Đọc file PDF",
         "Trích xuất dữ liệu PO, Color, Sizes",
         "Scan sizes từ Excel",
+        "Chèn dòng size thiếu",
         "Ghi PO vào Excel",
         "Ghi Color Code vào Excel",
         "Cập nhật Sizes & Quantities",
@@ -319,7 +342,7 @@ class ImportProgressDialog:
         "Hoàn tất",
     ]
 
-    STEP_WEIGHTS = [15, 10, 10, 12, 12, 10, 13, 13, 5]
+    STEP_WEIGHTS = [15, 10, 10, 10, 10, 10, 10, 10, 10, 5]
 
     def __init__(self, parent: tk.Tk):
         self.parent = parent
@@ -329,7 +352,7 @@ class ImportProgressDialog:
 
         self.dialog = tk.Toplevel(parent)
         self.dialog.title("📄 Đang Import PO từ PDF")
-        self.dialog.geometry("420x430")
+        self.dialog.geometry("420x460")
         self.dialog.resizable(False, False)
         self.dialog.transient(parent)
         self.dialog.grab_set()

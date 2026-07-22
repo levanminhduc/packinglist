@@ -110,6 +110,15 @@ class TestSizeQuantityExtraction:
         with pytest.raises(RuntimeError, match="Không tìm thấy dữ liệu Size"):
             PDFPOParser._extract_size_quantities(text)
 
+    def test_extract_qty_when_liteparse_splits_amount(self):
+        text = (
+            "000050          67710404036                AW Women Trous Detac"
+            "                         220     25.190        5541        .80    USD\n"
+            "Size: 36"
+        )
+        result = PDFPOParser._extract_size_quantities(text)
+        assert result == {"036": 220}
+
 
 from pathlib import Path as PDFPath
 

@@ -14,7 +14,13 @@
     },
     "pdf_import": {
       "width": 550,
-      "height": 600
+      "height": 749,
+      "x": 681,
+      "y": 103
+    },
+    "sheet_rename": {
+      "width": 400,
+      "height": 300
     }
   },
   "main_window": {

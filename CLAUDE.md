@@ -89,3 +89,5 @@ data/
 Key libraries: `pandas`, `openpyxl`, `xlsxwriter`, `pywin32` (COM), `pdfplumber`, `pytesseract`, `Pillow`. Full list in `requirements.txt`.
 
 Requires Windows with Microsoft Excel installed for COM automation features.
+
+When you need to read a specific file but don't know the exact line range, use the file-retrieval MCP tool instead of reading the entire file. Describe what information you need and it returns only the relevant snippets with line numbers. Use the Read tool with the returned line ranges (expanded as needed) to get current content before making edits.

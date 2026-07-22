@@ -65,7 +65,7 @@ class PDFPOParser:
             line = line.strip()
 
             qty_match = re.match(
-                r'^0{2,}\d+\s+\d{11,}\s+.*?\s+(\d+)\s+[\d.]+\s+[\d,.]+\s+\w{3}$',
+                r'^0{2,}\d+\s+\d{11,}\s+.*?\s+(\d+)\s+[\d.]+\s+[\d,.\s]+\w{3}$',
                 line
             )
             if qty_match:

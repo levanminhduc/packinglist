@@ -1,11 +1,17 @@
-from typing import List, Optional, Set
+from typing import List, Optional, Set, Tuple
 from pathlib import Path
 import logging
+import re
 import win32com.client
 from win32com.client import CDispatch
 
 from excel_automation.size_filter_config import SizeFilterConfig
-from excel_automation.utils import get_size_sort_key, normalize_size_value, find_last_data_row
+from excel_automation.utils import (
+    get_size_sort_key,
+    normalize_size_value,
+    find_last_data_row,
+    find_size_insert_row
+)
 
 logger = logging.getLogger(__name__)
 
@@ -293,6 +299,149 @@ class ExcelCOMManager:
             logger.error(f"Lỗi khi hiện dòng: {e}")
             raise RuntimeError(f"Không thể hiện dòng: {str(e)}")
     
+    def _collect_size_rows(self, col_num: int, start_row: int) -> List[Tuple[int, str]]:
+        last_row = find_last_data_row(self.worksheet, col_num, start_row)
+        row_sizes: List[Tuple[int, str]] = []
+
+        for row in range(start_row, last_row + 1):
+            cell_value = self.worksheet.Cells(row, col_num).Value
+            size_str = normalize_size_value(cell_value)
+            if size_str:
+                row_sizes.append((row, size_str))
+
+        return row_sizes
+
+    def _get_quantity_end_column(self) -> int:
+        detected = self._detect_protected_column(7)
+        return (detected - 1) if detected else 51
+
+    def _update_total_row_formulas(self, start_row: int, last_size_row: int) -> int:
+        total_row = last_size_row + 1
+
+        has_total_label = False
+        for col in range(1, 11):
+            label = self.worksheet.Cells(total_row, col).Value
+            if label and "tot qty" in str(label).lower():
+                has_total_label = True
+                break
+
+        if not has_total_label:
+            logger.warning(
+                f"Không tìm thấy dòng 'TOT QTY' tại dòng {total_row}, bỏ qua cập nhật công thức tổng"
+            )
+            return 0
+
+        sum_pattern = re.compile(
+            r'^=SUM\(\$?([A-Z]{1,2})\$?\d+:\$?([A-Z]{1,2})\$?\d+\)$',
+            re.IGNORECASE
+        )
+        updated_count = 0
+
+        for col in range(7, 60):
+            formula = self.worksheet.Cells(total_row, col).Formula
+            if not isinstance(formula, str):
+                continue
+
+            match = sum_pattern.match(formula.strip())
+            if not match:
+                continue
+
+            col_letter = self._number_to_column_letter(col)
+            if match.group(1).upper() != col_letter or match.group(2).upper() != col_letter:
+                continue
+
+            self.worksheet.Cells(total_row, col).Formula = (
+                f"=SUM({col_letter}{start_row}:{col_letter}{last_size_row})"
+            )
+            updated_count += 1
+
+        logger.info(
+            f"Đã cập nhật {updated_count} công thức SUM tại dòng tổng {total_row} "
+            f"(vùng {start_row}:{last_size_row})"
+        )
+        return updated_count
+
+    def insert_missing_size_rows(self, sizes: List[str]) -> List[Tuple[str, int]]:
+        if self.worksheet is None:
+            raise RuntimeError("Chưa chọn worksheet nào")
+
+        new_sizes = sorted(
+            {normalize_size_value(s) or str(s).strip() for s in sizes if str(s).strip()},
+            key=get_size_sort_key
+        )
+        if not new_sizes:
+            return []
+
+        column = self.config.get_column()
+        col_num = self._column_letter_to_number(column)
+        start_row = self.config.get_start_row()
+        inserted: List[Tuple[str, int]] = []
+
+        try:
+            if self.excel_app:
+                self.excel_app.ScreenUpdating = False
+
+            for size in new_sizes:
+                row_sizes = self._collect_size_rows(col_num, start_row)
+
+                if not row_sizes:
+                    raise RuntimeError(
+                        f"Không tìm thấy dòng size nào trong cột {column} để làm mẫu chèn"
+                    )
+
+                if any(existing == size for _, existing in row_sizes):
+                    logger.info(f"Size {size} đã tồn tại trong sheet, bỏ qua chèn")
+                    continue
+
+                insert_row = find_size_insert_row(row_sizes, size)
+                if insert_row is None:
+                    insert_row = row_sizes[-1][0] + 1
+
+                first_size_row = row_sizes[0][0]
+                template_row = insert_row - 1 if insert_row - 1 >= first_size_row else first_size_row
+
+                self.worksheet.Rows(template_row).Copy()
+                self.worksheet.Rows(insert_row).Insert(-4121)
+                if self.excel_app:
+                    self.excel_app.CutCopyMode = False
+
+                qty_end_col = self._get_quantity_end_column()
+                start_letter = self._number_to_column_letter(7)
+                end_letter = self._number_to_column_letter(qty_end_col)
+                self.worksheet.Range(
+                    f"{start_letter}{insert_row}:{end_letter}{insert_row}"
+                ).ClearContents()
+
+                if size.isdigit():
+                    self.worksheet.Cells(insert_row, col_num).Value = int(size)
+                else:
+                    self.worksheet.Cells(insert_row, col_num).Value = size
+
+                self.worksheet.Rows(insert_row).Hidden = False
+
+                inserted.append((size, insert_row))
+                logger.info(f"Đã chèn dòng mới cho size {size} tại dòng {insert_row}")
+
+            if inserted:
+                last_size_row = find_last_data_row(self.worksheet, col_num, start_row)
+                self._update_total_row_formulas(start_row, last_size_row)
+
+                try:
+                    first_row = min(row for _, row in inserted)
+                    last_row = max(row for _, row in inserted)
+                    self.excel_app.Goto(self.worksheet.Rows(f"{first_row}:{last_row}"), True)
+                except Exception:
+                    pass
+
+            return inserted
+
+        except Exception as e:
+            logger.error(f"Lỗi khi chèn dòng size mới: {e}")
+            raise RuntimeError(f"Không thể chèn dòng size mới: {str(e)}")
+        finally:
+            if self.excel_app:
+                self.excel_app.ScreenUpdating = True
+
     def copy_sheet(self, sheet_name: Optional[str] = None) -> str:
         if self.workbook is None:
             raise RuntimeError("Chưa mở workbook nào")
