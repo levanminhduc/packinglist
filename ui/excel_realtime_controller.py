@@ -671,6 +671,8 @@ class ExcelRealtimeController:
             messagebox.showwarning("Cảnh báo", "Vui lòng mở file Excel trước!")
             return
 
+        self.size_column_map = {}
+
         try:
             self.status_label.config(text="Đang quét sizes...")
             self.root.update()
@@ -753,10 +755,10 @@ class ExcelRealtimeController:
             self.status_label.config(text="Lỗi khi quét sizes")
 
     def _load_quantities_from_excel(self) -> None:
+        self.size_column_map = {}
+
         if not self.com_manager or not self.available_sizes:
             return
-
-        self.size_column_map = {}
 
         try:
             self.status_label.config(text="Đang đọc số liệu từ Excel...")
@@ -936,7 +938,7 @@ class ExcelRealtimeController:
                 self.config.get_column()
             )
 
-            if self.allocation_result and self.items_per_box:
+            if self.allocation_result and self.items_per_box and not self.size_column_map:
                 written_count, columns_used = display_manager.write_allocated_quantities_to_excel(
                     self.com_manager.excel_app,
                     self.com_manager.worksheet,
@@ -1138,7 +1140,7 @@ class ExcelRealtimeController:
                 self.config.get_column()
             )
 
-            if self.allocation_result and self.items_per_box:
+            if self.allocation_result and self.items_per_box and not self.size_column_map:
                 written_count, columns_used = display_manager.write_allocated_quantities_to_excel(
                     self.com_manager.excel_app,
                     self.com_manager.worksheet,
@@ -1681,7 +1683,7 @@ class ExcelRealtimeController:
             allocation_result = dialog.get_allocation_result()
             items_per_box = dialog.get_items_per_box()
 
-            if allocation_result and items_per_box:
+            if allocation_result and items_per_box and not self.size_column_map:
                 written_count, columns_used = display_manager.write_allocated_quantities_to_excel(
                     self.com_manager.excel_app,
                     self.com_manager.worksheet,

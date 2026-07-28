@@ -84,18 +84,26 @@ class SizeQuantityDisplayManager:
                     logger.warning(f"Size {size} không tìm thấy trong mapping")
                     continue
 
-                mapped_columns = column_map.get(size) if column_map else None
-
-                if mapped_columns is None:
+                if not column_map:
                     column_number = 6 + position
-                elif len(mapped_columns) == 1:
-                    column_number = mapped_columns[0]
                 else:
-                    logger.warning(
-                        f"Size {size} trải trên {len(mapped_columns)} cột, "
-                        f"bỏ qua để không ghi đè sai ô"
-                    )
-                    continue
+                    mapped_columns = column_map.get(size)
+
+                    if not mapped_columns:
+                        logger.warning(
+                            f"Size {size} không có trong layout đã đọc từ sheet, "
+                            f"bỏ qua để không ghi đè cột của size khác"
+                        )
+                        continue
+
+                    if len(mapped_columns) > 1:
+                        logger.warning(
+                            f"Size {size} trải trên {len(mapped_columns)} cột, "
+                            f"bỏ qua để không ghi đè sai ô"
+                        )
+                        continue
+
+                    column_number = mapped_columns[0]
 
                 row_number = size_row_mapping[size][0]
 

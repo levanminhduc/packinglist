@@ -97,6 +97,56 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
         self.assertNotIn((20, 13), worksheet.writes)
         self.assertEqual(written, 1)
 
+    def test_size_vang_mat_trong_column_map_bi_bo_qua(self):
+        worksheet = RecordingWorksheet(self._cells())
+        manager = make_manager()
+
+        written = manager.write_quantities_to_excel(
+            make_excel_app(), worksheet,
+            ["044", "046"], {"044": 20, "046": 30}, {}, "F",
+            start_row=19, end_row=21,
+            column_map={"044": [12]}
+        )
+
+        self.assertEqual(worksheet.writes[(19, 12)], 20)
+        self.assertNotIn((20, 8), worksheet.writes)
+        self.assertNotIn((20, 7), worksheet.writes)
+        self.assertEqual(written, 1)
+
+    def test_size_vang_mat_khong_ghi_de_cot_cua_size_khac(self):
+        worksheet = RecordingWorksheet(self._cells())
+        manager = make_manager()
+
+        manager.write_quantities_to_excel(
+            make_excel_app(), worksheet,
+            ["044", "046", "048"], {"044": 20, "046": 30, "048": 40}, {}, "F",
+            start_row=19, end_row=21,
+            column_map={"044": [8], "048": [9]}
+        )
+
+        self.assertEqual(worksheet.writes[(19, 8)], 20)
+        self.assertEqual(worksheet.writes[(21, 9)], 40)
+        self.assertEqual(
+            sorted(worksheet.writes.keys()),
+            [(19, 8), (21, 9)]
+        )
+
+    def test_size_bi_bo_qua_khong_bi_xoa_khoi_sheet(self):
+        cells = self._cells()
+        cells[(20, 12)] = 30
+        worksheet = RecordingWorksheet(cells)
+        manager = make_manager()
+
+        manager.write_quantities_to_excel(
+            make_excel_app(), worksheet,
+            ["044", "046"], {"044": 20, "046": None}, {"046": 30}, "F",
+            start_row=19, end_row=21,
+            column_map={"044": [7]}
+        )
+
+        self.assertEqual(worksheet.cells[(20, 12)], 30)
+        self.assertEqual(list(worksheet.writes.keys()), [(19, 7)])
+
 
 if __name__ == '__main__':
     unittest.main()
