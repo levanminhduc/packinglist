@@ -15,7 +15,11 @@ from excel_automation.dialog_config_manager import DialogConfigManager
 from excel_automation.size_quantity_display_manager import SizeQuantityDisplayManager
 from excel_automation.box_list_export_config import BoxListExportConfig
 from excel_automation.box_list_export_manager import BoxListExportManager
-from excel_automation.box_column_scanner import scan_box_columns, scan_size_columns
+from excel_automation.box_column_scanner import (
+    scan_box_columns_with_status,
+    scan_size_columns_with_status
+)
+from excel_automation.utils import convert_column_letter_to_index
 from ui.box_list_export_progress_dialog import BoxListExportProgressDialog
 from excel_automation.carton_allocation_calculator import (
     CartonAllocationCalculator,
@@ -52,6 +56,7 @@ class ExcelRealtimeController:
 
         self.quantity_entries: Dict[str, ttk.Entry] = {}
         self.size_column_map: Dict[str, List[int]] = {}
+        self.size_column_scan_ok: bool = True
         self.items_per_box: Optional[int] = None
         self.allocation_result: Optional[AllocationResult] = None
         self.box_count_frame: Optional[ttk.LabelFrame] = None
@@ -672,6 +677,7 @@ class ExcelRealtimeController:
             return
 
         self.size_column_map = {}
+        self.size_column_scan_ok = True
 
         try:
             self.status_label.config(text="Đang quét sizes...")
@@ -756,6 +762,7 @@ class ExcelRealtimeController:
 
     def _load_quantities_from_excel(self) -> None:
         self.size_column_map = {}
+        self.size_column_scan_ok = True
 
         if not self.com_manager or not self.available_sizes:
             return
@@ -771,11 +778,21 @@ class ExcelRealtimeController:
                 logger.warning(f"Không đọc được UsedRange, dùng mặc định 38 cột: {e}")
                 scan_end_column = 38
 
-            box_columns = scan_box_columns(
+            box_start_col = convert_column_letter_to_index(self.config.get_column()) + 1
+
+            box_columns, box_scan_ok = scan_box_columns_with_status(
                 self.com_manager.worksheet,
-                start_col=7,
-                end_col=max(scan_end_column, 7)
+                start_col=box_start_col,
+                end_col=max(scan_end_column, box_start_col)
             )
+
+            if not box_scan_ok:
+                self.size_column_scan_ok = False
+                self.status_label.config(
+                    text="Không đọc được dải thùng từ Excel - hãy bấm 🔄 Refresh Số Liệu"
+                )
+                logger.warning("Đọc dải thùng thất bại, không xác định được layout sheet")
+                return
 
             if not box_columns:
                 self.status_label.config(
@@ -784,13 +801,21 @@ class ExcelRealtimeController:
                 logger.info("Không tìm thấy dải thùng nào, sheet chưa được xử lý")
                 return
 
-            layouts = scan_size_columns(
+            layouts, size_scan_ok = scan_size_columns_with_status(
                 self.com_manager.worksheet,
                 self.config.get_column(),
                 self.config.get_start_row(),
                 self.com_manager.detect_end_row(),
                 box_columns
             )
+
+            if not size_scan_ok:
+                self.size_column_scan_ok = False
+                self.status_label.config(
+                    text="Không đọc được số liệu size từ Excel - hãy bấm 🔄 Refresh Số Liệu"
+                )
+                logger.warning("Đọc số liệu size thất bại, không xác định được layout sheet")
+                return
 
             loaded_count = 0
             multi_column_sizes: List[str] = []
@@ -832,6 +857,7 @@ class ExcelRealtimeController:
 
         except Exception as e:
             logger.error(f"Lỗi khi load số liệu từ Excel: {e}")
+            self.size_column_scan_ok = False
             self.status_label.config(text="Lỗi khi đọc số liệu từ Excel")
     
     def _select_all_sizes(self) -> None:
@@ -926,6 +952,14 @@ class ExcelRealtimeController:
         if not selected_sizes:
             return
 
+        if not self.size_column_scan_ok:
+            self.status_label.config(
+                text="Chưa đọc được layout sheet - bỏ qua tự động lưu, "
+                     "hãy bấm 🔄 Refresh Số Liệu"
+            )
+            logger.warning("Bỏ qua auto-save vì chưa đọc được layout sheet")
+            return
+
         try:
             self.status_label.config(text="Đang tự động lưu...")
             self.root.update()
@@ -935,7 +969,8 @@ class ExcelRealtimeController:
             current_quantities = display_manager.get_current_quantities(
                 self.com_manager.worksheet,
                 selected_sizes,
-                self.config.get_column()
+                self.config.get_column(),
+                column_map=self.size_column_map or None
             )
 
             if self.allocation_result and self.items_per_box and not self.size_column_map:
@@ -960,8 +995,14 @@ class ExcelRealtimeController:
                     self.config.get_column(),
                     column_map=self.size_column_map or None
                 )
+                skipped_note = ""
+                if display_manager.last_skipped_sizes:
+                    skipped_note = (
+                        f" - Bỏ qua {len(display_manager.last_skipped_sizes)} size: "
+                        f"{', '.join(display_manager.last_skipped_sizes)}"
+                    )
                 self.status_label.config(
-                    text=f"✓ Đã tự động lưu {written_count} cells vào Excel"
+                    text=f"✓ Đã tự động lưu {written_count} cells vào Excel{skipped_note}"
                 )
                 logger.info(f"Auto-save: Đã ghi {written_count} cells thành công")
 
@@ -1128,6 +1169,16 @@ class ExcelRealtimeController:
             )
             return
 
+        if not self.size_column_scan_ok:
+            messagebox.showwarning(
+                "Cảnh báo",
+                "Chưa đọc được layout thùng của sheet này (lỗi đọc Excel).\n\n"
+                "Để tránh ghi sai cột, thao tác đã bị hủy.\n"
+                "Vui lòng bấm '🔄 Refresh Số Liệu' rồi thử lại."
+            )
+            self.status_label.config(text="Đã hủy ghi số lượng - chưa đọc được layout")
+            return
+
         try:
             self.status_label.config(text="Đang ghi số lượng vào Excel...")
             self.root.update()
@@ -1137,7 +1188,8 @@ class ExcelRealtimeController:
             current_quantities = display_manager.get_current_quantities(
                 self.com_manager.worksheet,
                 selected_sizes,
-                self.config.get_column()
+                self.config.get_column(),
+                column_map=self.size_column_map or None
             )
 
             if self.allocation_result and self.items_per_box and not self.size_column_map:
@@ -1198,13 +1250,38 @@ class ExcelRealtimeController:
                     for size, qty in size_quantities.items()
                 ])
 
+                skipped_sizes = list(display_manager.last_skipped_sizes)
+                skipped_note = ""
+                if skipped_sizes:
+                    skipped_note = (
+                        f"\n\n⚠ CHƯA GHI được {len(skipped_sizes)} size: "
+                        f"{', '.join(skipped_sizes)}\n"
+                        f"Các size này không có cột thùng riêng trong sheet.\n"
+                        f"Hãy thêm cột thùng trong Excel rồi bấm "
+                        f"'🔄 Refresh Số Liệu', hoặc nhập trực tiếp trong Excel."
+                    )
+
+                stale_note = ""
+                if self.size_column_map and written_count > 0:
+                    stale_note = (
+                        "\n\n⚠ Số lượng đã ghi vào các cột sẵn có. "
+                        "Dòng 15/16 (From/To Ctn) KHÔNG được cập nhật lại, "
+                        "nên số thùng có thể không còn khớp. "
+                        "Vui lòng kiểm tra lại From/To Ctn trước khi xuất Box List."
+                    )
+
                 messagebox.showinfo(
                     "Thành Công",
                     f"Đã ghi {written_count} cells số lượng vào Excel!\n\n"
                     f"Chi tiết:\n{details}"
+                    f"{skipped_note}"
+                    f"{stale_note}"
                 )
 
-                self.status_label.config(text=f"Đã ghi {written_count} cells số lượng")
+                status_text = f"Đã ghi {written_count} cells số lượng"
+                if skipped_sizes:
+                    status_text += f" - Bỏ qua {len(skipped_sizes)} size: {', '.join(skipped_sizes)}"
+                self.status_label.config(text=status_text)
                 logger.info(f"Đã ghi {written_count} cells số lượng thành công")
 
         except Exception as e:
@@ -1539,6 +1616,7 @@ class ExcelRealtimeController:
                 if start_from <= 7:
                     progress.start_step(7)
                     self.size_column_map = {}
+                    self.size_column_scan_ok = True
                     selected_sizes = [
                         size for size in size_quantities.keys()
                         if size in self.checkboxes
@@ -1654,13 +1732,24 @@ class ExcelRealtimeController:
             )
             return
 
+        if not self.size_column_scan_ok:
+            messagebox.showwarning(
+                "Cảnh báo",
+                "Chưa đọc được layout thùng của sheet này (lỗi đọc Excel).\n\n"
+                "Để tránh ghi sai cột, thao tác đã bị hủy.\n"
+                "Vui lòng bấm '🔄 Refresh Số Liệu' rồi thử lại."
+            )
+            self.status_label.config(text="Da huy nhap so luong - chua doc duoc layout")
+            return
+
         try:
             display_manager = SizeQuantityDisplayManager(self.config)
 
             current_quantities = display_manager.get_current_quantities(
                 self.com_manager.worksheet,
                 selected_sizes,
-                self.config.get_column()
+                self.config.get_column(),
+                column_map=self.size_column_map or None
             )
 
             dialog = SizeQuantityInputDialog(
@@ -1741,13 +1830,38 @@ class ExcelRealtimeController:
                     for size, qty in quantities.items()
                 ])
 
+                skipped_sizes = list(display_manager.last_skipped_sizes)
+                skipped_note = ""
+                if skipped_sizes:
+                    skipped_note = (
+                        f"\n\n⚠ CHƯA GHI được {len(skipped_sizes)} size: "
+                        f"{', '.join(skipped_sizes)}\n"
+                        f"Các size này không có cột thùng riêng trong sheet.\n"
+                        f"Hãy thêm cột thùng trong Excel rồi bấm "
+                        f"'🔄 Refresh Số Liệu', hoặc nhập trực tiếp trong Excel."
+                    )
+
+                stale_note = ""
+                if self.size_column_map and written_count > 0:
+                    stale_note = (
+                        "\n\n⚠ Số lượng đã ghi vào các cột sẵn có. "
+                        "Dòng 15/16 (From/To Ctn) KHÔNG được cập nhật lại, "
+                        "nên số thùng có thể không còn khớp. "
+                        "Vui lòng kiểm tra lại From/To Ctn trước khi xuất Box List."
+                    )
+
                 messagebox.showinfo(
                     "Thanh Cong",
                     f"Da ghi {written_count} cells so luong vao Excel!\n\n"
                     f"Chi tiet:\n{details}"
+                    f"{skipped_note}"
+                    f"{stale_note}"
                 )
 
-                self.status_label.config(text=f"Da ghi {written_count} cells so luong")
+                status_text = f"Da ghi {written_count} cells so luong"
+                if skipped_sizes:
+                    status_text += f" - Bỏ qua {len(skipped_sizes)} size: {', '.join(skipped_sizes)}"
+                self.status_label.config(text=status_text)
                 logger.info(f"Da ghi {written_count} cells so luong thanh cong")
 
         except Exception as e:

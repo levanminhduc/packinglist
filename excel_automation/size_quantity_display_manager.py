@@ -13,7 +13,8 @@ class SizeQuantityDisplayManager:
     
     def __init__(self, config: SizeFilterConfig):
         self.config = config
-    
+        self.last_skipped_sizes: List[str] = []
+
     def _detect_end_row(self, worksheet: CDispatch, reference_column: str = 'A') -> int:
         """Tự nhận diện dòng cuối cùng có dữ liệu."""
         col_num = self._column_letter_to_number(reference_column)
@@ -74,6 +75,8 @@ class SizeQuantityDisplayManager:
         )
 
         written_count = 0
+        skipped_sizes: List[str] = []
+        self.last_skipped_sizes = skipped_sizes
 
         try:
             excel_app.ScreenUpdating = False
@@ -82,6 +85,8 @@ class SizeQuantityDisplayManager:
             for position, size in enumerate(selected_sizes, start=1):
                 if size not in size_row_mapping:
                     logger.warning(f"Size {size} không tìm thấy trong mapping")
+                    if size in size_quantities and size_quantities[size] is not None:
+                        skipped_sizes.append(size)
                     continue
 
                 if not column_map:
@@ -94,6 +99,8 @@ class SizeQuantityDisplayManager:
                             f"Size {size} không có trong layout đã đọc từ sheet, "
                             f"bỏ qua để không ghi đè cột của size khác"
                         )
+                        if size in size_quantities and size_quantities[size] is not None:
+                            skipped_sizes.append(size)
                         continue
 
                     if len(mapped_columns) > 1:
@@ -101,6 +108,8 @@ class SizeQuantityDisplayManager:
                             f"Size {size} trải trên {len(mapped_columns)} cột, "
                             f"bỏ qua để không ghi đè sai ô"
                         )
+                        if size in size_quantities and size_quantities[size] is not None:
+                            skipped_sizes.append(size)
                         continue
 
                     column_number = mapped_columns[0]
@@ -123,6 +132,12 @@ class SizeQuantityDisplayManager:
                             f"Đã xóa size {size} tại cell ({row_number}, {column_number})"
                         )
 
+            if skipped_sizes:
+                logger.warning(
+                    f"Đã bỏ qua {len(skipped_sizes)} size không ghi được: "
+                    f"{', '.join(skipped_sizes)}"
+                )
+
             logger.info(f"Đã ghi {written_count} cells thành công")
             return written_count
 
@@ -139,7 +154,8 @@ class SizeQuantityDisplayManager:
         selected_sizes: List[str],
         size_column: str,
         start_row: Optional[int] = None,
-        end_row: Optional[int] = None
+        end_row: Optional[int] = None,
+        column_map: Optional[Dict[str, List[int]]] = None
     ) -> Dict[str, Optional[int]]:
         start_row = start_row or self.config.get_start_row()
         end_row = end_row or self._detect_end_row(worksheet)
@@ -155,6 +171,16 @@ class SizeQuantityDisplayManager:
 
         if not selected_sizes:
             return current_quantities
+
+        if column_map:
+            return self._read_quantities_by_column_map(
+                worksheet,
+                selected_sizes,
+                size_row_mapping,
+                column_map,
+                start_row,
+                end_row
+            )
 
         block_values = None
         max_column = 6 + len(selected_sizes)
@@ -207,6 +233,98 @@ class SizeQuantityDisplayManager:
                 current_quantities[size] = None
 
         logger.info(f"Đã đọc số lượng hiện tại cho {len(current_quantities)} sizes")
+        return current_quantities
+
+    def _read_quantities_by_column_map(
+        self,
+        worksheet: CDispatch,
+        selected_sizes: List[str],
+        size_row_mapping: Dict[str, List[int]],
+        column_map: Dict[str, List[int]],
+        start_row: int,
+        end_row: int
+    ) -> Dict[str, Optional[int]]:
+        current_quantities: Dict[str, Optional[int]] = {}
+
+        all_columns = [col for cols in column_map.values() for col in cols]
+
+        if not all_columns:
+            for size in selected_sizes:
+                current_quantities[size] = None
+            return current_quantities
+
+        min_column = min(all_columns)
+        max_column = max(all_columns)
+
+        block_values = None
+        try:
+            block_values = worksheet.Range(
+                worksheet.Cells(start_row, min_column),
+                worksheet.Cells(end_row, max_column)
+            ).Value
+        except Exception as e:
+            logger.warning(f"Lỗi khi đọc vùng số lượng ({start_row}:{end_row}): {e}")
+
+        if block_values is not None and not isinstance(block_values, tuple):
+            block_values = ((block_values,),)
+
+        for size in selected_sizes:
+            mapped_columns = column_map.get(size)
+
+            if not mapped_columns:
+                logger.warning(
+                    f"Size {size} không có trong layout đã đọc từ sheet"
+                )
+                current_quantities[size] = None
+                continue
+
+            if size not in size_row_mapping:
+                logger.warning(f"Size {size} không tìm thấy trong mapping")
+                current_quantities[size] = None
+                continue
+
+            row_number = size_row_mapping[size][0]
+            row_offset = row_number - start_row
+
+            row_data: Optional[tuple] = None
+            if block_values is not None and 0 <= row_offset < len(block_values):
+                candidate = block_values[row_offset]
+                row_data = candidate if isinstance(candidate, tuple) else (candidate,)
+
+            total: Optional[int] = None
+
+            for column_number in mapped_columns:
+                cell_value = None
+                if row_data is not None:
+                    col_offset = column_number - min_column
+                    if 0 <= col_offset < len(row_data):
+                        cell_value = row_data[col_offset]
+
+                if cell_value is None:
+                    continue
+
+                try:
+                    quantity = int(float(cell_value))
+                except (ValueError, TypeError):
+                    logger.warning(
+                        f"Size {size} tại cell ({row_number}, {column_number}) "
+                        f"có giá trị không hợp lệ: {cell_value}"
+                    )
+                    continue
+
+                total = quantity if total is None else total + quantity
+
+            current_quantities[size] = total
+
+            if total is not None:
+                logger.info(
+                    f"Đọc size {size}: {total} từ {len(mapped_columns)} cột "
+                    f"{mapped_columns} dòng {row_number}"
+                )
+
+        logger.info(
+            f"Đã đọc số lượng hiện tại theo layout cho {len(current_quantities)} sizes"
+        )
         return current_quantities
 
     def _column_letter_to_number(self, column: str) -> int:

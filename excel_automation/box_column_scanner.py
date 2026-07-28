@@ -77,7 +77,7 @@ class SizeLayout:
     columns: List[int] = field(default_factory=list)
 
 
-def _read_row(worksheet, row: int, start_col: int, end_col: int) -> tuple:
+def _read_row(worksheet, row: int, start_col: int, end_col: int) -> Tuple[tuple, bool]:
     try:
         raw = worksheet.Range(
             worksheet.Cells(row, start_col),
@@ -85,14 +85,45 @@ def _read_row(worksheet, row: int, start_col: int, end_col: int) -> tuple:
         ).Value
     except Exception as e:
         logger.warning(f"Không đọc được dòng {row}: {e}")
-        return ()
+        return (), False
 
     if raw is None:
-        return ()
+        return (), True
     if not isinstance(raw, tuple):
-        return (raw,)
+        return (raw,), True
     first = raw[0]
-    return first if isinstance(first, tuple) else raw
+    return (first if isinstance(first, tuple) else raw), True
+
+
+def scan_box_columns_with_status(
+    worksheet,
+    box_start_row: int = 15,
+    box_end_row: int = 16,
+    carton_count_row: int = 18,
+    start_col: int = 7,
+    end_col: int = 38
+) -> Tuple[Dict[int, Tuple[int, int]], bool]:
+    box_start_values, start_ok = _read_row(worksheet, box_start_row, start_col, end_col)
+    box_end_values, end_ok = _read_row(worksheet, box_end_row, start_col, end_col)
+    carton_count_values, count_ok = _read_row(worksheet, carton_count_row, start_col, end_col)
+
+    scan_ok = start_ok and end_ok and count_ok
+
+    box_columns = build_box_columns(
+        start_col, end_col, box_start_values, box_end_values, carton_count_values
+    )
+
+    if not scan_ok:
+        logger.warning(
+            "scan_box_columns: đọc dòng thùng thất bại, không thể kết luận "
+            "sheet đã có layout hay chưa"
+        )
+
+    logger.info(
+        f"scan_box_columns: cột {start_col}-{end_col} -> "
+        f"{len(box_columns)} cột thùng hợp lệ"
+    )
+    return box_columns, scan_ok
 
 
 def scan_box_columns(
@@ -103,17 +134,8 @@ def scan_box_columns(
     start_col: int = 7,
     end_col: int = 38
 ) -> Dict[int, Tuple[int, int]]:
-    box_start_values = _read_row(worksheet, box_start_row, start_col, end_col)
-    box_end_values = _read_row(worksheet, box_end_row, start_col, end_col)
-    carton_count_values = _read_row(worksheet, carton_count_row, start_col, end_col)
-
-    box_columns = build_box_columns(
-        start_col, end_col, box_start_values, box_end_values, carton_count_values
-    )
-
-    logger.info(
-        f"scan_box_columns: cột {start_col}-{end_col} -> "
-        f"{len(box_columns)} cột thùng hợp lệ"
+    box_columns, _ = scan_box_columns_with_status(
+        worksheet, box_start_row, box_end_row, carton_count_row, start_col, end_col
     )
     return box_columns
 
@@ -125,9 +147,22 @@ def scan_size_columns(
     end_row: int,
     box_columns: Dict[int, Tuple[int, int]]
 ) -> Dict[str, SizeLayout]:
+    layouts, _ = scan_size_columns_with_status(
+        worksheet, size_column, start_row, end_row, box_columns
+    )
+    return layouts
+
+
+def scan_size_columns_with_status(
+    worksheet,
+    size_column: str,
+    start_row: int,
+    end_row: int,
+    box_columns: Dict[int, Tuple[int, int]]
+) -> Tuple[Dict[str, SizeLayout], bool]:
     if not box_columns:
         logger.warning("scan_size_columns: không có cột thùng nào, bỏ qua")
-        return {}
+        return {}, True
 
     try:
         raw_sizes = worksheet.Range(
@@ -135,10 +170,10 @@ def scan_size_columns(
         ).Value
     except Exception as e:
         logger.warning(f"Không đọc được cột size {size_column}: {e}")
-        return {}
+        return {}, False
 
     if raw_sizes is None:
-        return {}
+        return {}, True
     if not isinstance(raw_sizes, tuple):
         raw_sizes = ((raw_sizes,),)
 
@@ -153,7 +188,7 @@ def scan_size_columns(
 
     if not size_to_row:
         logger.warning(f"scan_size_columns: không tìm thấy size nào ở cột {size_column}")
-        return {}
+        return {}, True
 
     min_col = min(box_columns)
     max_col = max(box_columns)
@@ -165,10 +200,10 @@ def scan_size_columns(
         ).Value
     except Exception as e:
         logger.warning(f"Không đọc được khối số lượng: {e}")
-        return {}
+        return {}, False
 
     if block is None:
-        return {}
+        return {}, True
     if not isinstance(block, tuple):
         block = ((block,),)
 
@@ -219,4 +254,4 @@ def scan_size_columns(
         f"{len(multi_column)} size trải nhiều cột"
     )
 
-    return layouts
+    return layouts, True

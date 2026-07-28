@@ -4,7 +4,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from excel_automation.box_column_scanner import build_box_columns, SizeLayout, scan_box_columns, scan_size_columns
+from excel_automation.box_column_scanner import (
+    build_box_columns,
+    SizeLayout,
+    scan_box_columns,
+    scan_box_columns_with_status,
+    scan_size_columns,
+    scan_size_columns_with_status,
+)
 from tests.fakes import FakeWorksheet
 
 
@@ -131,6 +138,97 @@ class TestScanSizeColumns(unittest.TestCase):
         result = scan_size_columns(self._worksheet_hai_size(), "F", 19, 21, {})
 
         self.assertEqual(result, {})
+
+
+class FailingWorksheet(FakeWorksheet):
+    def __init__(self, cells, fail_rows=(), fail_size_column=False, fail_block=False):
+        super().__init__(cells)
+        self.fail_rows = set(fail_rows)
+        self.fail_size_column = fail_size_column
+        self.fail_block = fail_block
+
+    def Range(self, first, second=None):
+        if second is None:
+            if self.fail_size_column:
+                raise RuntimeError("Excel dang ban")
+            return super().Range(first)
+
+        if first.Row == second.Row and first.Row in self.fail_rows:
+            raise RuntimeError("Excel dang ban")
+
+        if self.fail_block and first.Row != second.Row:
+            raise RuntimeError("Excel dang ban")
+
+        return super().Range(first, second)
+
+
+class TestScanStatus(unittest.TestCase):
+
+    def _cells(self):
+        return {
+            (15, 7): 1, (16, 7): 2, (18, 7): 2,
+            (19, 6): "044", (19, 7): 10,
+        }
+
+    def test_doc_thanh_cong_bao_scan_ok(self):
+        worksheet = FakeWorksheet(self._cells())
+
+        box_columns, scan_ok = scan_box_columns_with_status(
+            worksheet, start_col=7, end_col=10
+        )
+
+        self.assertTrue(scan_ok)
+        self.assertEqual(box_columns, {7: (1, 2)})
+
+    def test_sheet_trong_van_bao_scan_ok(self):
+        worksheet = FakeWorksheet({})
+
+        box_columns, scan_ok = scan_box_columns_with_status(
+            worksheet, start_col=7, end_col=10
+        )
+
+        self.assertTrue(scan_ok)
+        self.assertEqual(box_columns, {})
+
+    def test_loi_doc_dong_thung_bao_scan_that_bai(self):
+        worksheet = FailingWorksheet(self._cells(), fail_rows=(15,))
+
+        box_columns, scan_ok = scan_box_columns_with_status(
+            worksheet, start_col=7, end_col=10
+        )
+
+        self.assertFalse(scan_ok)
+        self.assertEqual(box_columns, {})
+
+    def test_loi_doc_cot_size_bao_scan_that_bai(self):
+        worksheet = FailingWorksheet(self._cells(), fail_size_column=True)
+
+        layouts, scan_ok = scan_size_columns_with_status(
+            worksheet, "F", 19, 20, {7: (1, 2)}
+        )
+
+        self.assertFalse(scan_ok)
+        self.assertEqual(layouts, {})
+
+    def test_loi_doc_khoi_so_luong_bao_scan_that_bai(self):
+        worksheet = FailingWorksheet(self._cells(), fail_block=True)
+
+        layouts, scan_ok = scan_size_columns_with_status(
+            worksheet, "F", 19, 20, {7: (1, 2)}
+        )
+
+        self.assertFalse(scan_ok)
+        self.assertEqual(layouts, {})
+
+    def test_doc_size_thanh_cong_bao_scan_ok(self):
+        worksheet = FakeWorksheet(self._cells())
+
+        layouts, scan_ok = scan_size_columns_with_status(
+            worksheet, "F", 19, 20, {7: (1, 2)}
+        )
+
+        self.assertTrue(scan_ok)
+        self.assertEqual(layouts["044"].total_pcs, 10)
 
 
 if __name__ == '__main__':
