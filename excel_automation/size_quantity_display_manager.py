@@ -60,7 +60,8 @@ class SizeQuantityDisplayManager:
         current_quantities: Dict[str, Optional[int]],
         size_column: str,
         start_row: Optional[int] = None,
-        end_row: Optional[int] = None
+        end_row: Optional[int] = None,
+        column_map: Optional[Dict[str, List[int]]] = None
     ) -> int:
         start_row = start_row or self.config.get_start_row()
         end_row = end_row or self._detect_end_row(worksheet)
@@ -79,10 +80,21 @@ class SizeQuantityDisplayManager:
             excel_app.Calculation = -4135  # xlCalculationManual
 
             for position, size in enumerate(selected_sizes, start=1):
-                column_number = 6 + position
-
                 if size not in size_row_mapping:
                     logger.warning(f"Size {size} không tìm thấy trong mapping")
+                    continue
+
+                mapped_columns = column_map.get(size) if column_map else None
+
+                if mapped_columns is None:
+                    column_number = 6 + position
+                elif len(mapped_columns) == 1:
+                    column_number = mapped_columns[0]
+                else:
+                    logger.warning(
+                        f"Size {size} trải trên {len(mapped_columns)} cột, "
+                        f"bỏ qua để không ghi đè sai ô"
+                    )
                     continue
 
                 row_number = size_row_mapping[size][0]
