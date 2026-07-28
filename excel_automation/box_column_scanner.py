@@ -1,5 +1,8 @@
+from dataclasses import dataclass, field
 from typing import Dict, List, Tuple
 import logging
+
+from excel_automation.utils import normalize_size_value
 
 logger = logging.getLogger(__name__)
 
@@ -64,3 +67,156 @@ def build_box_columns(
         )
 
     return column_box_info
+
+
+@dataclass
+class SizeLayout:
+    size: str
+    row: int
+    total_pcs: int = 0
+    columns: List[int] = field(default_factory=list)
+
+
+def _read_row(worksheet, row: int, start_col: int, end_col: int) -> tuple:
+    try:
+        raw = worksheet.Range(
+            worksheet.Cells(row, start_col),
+            worksheet.Cells(row, end_col)
+        ).Value
+    except Exception as e:
+        logger.warning(f"Không đọc được dòng {row}: {e}")
+        return ()
+
+    if raw is None:
+        return ()
+    if not isinstance(raw, tuple):
+        return (raw,)
+    first = raw[0]
+    return first if isinstance(first, tuple) else raw
+
+
+def scan_box_columns(
+    worksheet,
+    box_start_row: int = 15,
+    box_end_row: int = 16,
+    carton_count_row: int = 18,
+    start_col: int = 7,
+    end_col: int = 38
+) -> Dict[int, Tuple[int, int]]:
+    box_start_values = _read_row(worksheet, box_start_row, start_col, end_col)
+    box_end_values = _read_row(worksheet, box_end_row, start_col, end_col)
+    carton_count_values = _read_row(worksheet, carton_count_row, start_col, end_col)
+
+    box_columns = build_box_columns(
+        start_col, end_col, box_start_values, box_end_values, carton_count_values
+    )
+
+    logger.info(
+        f"scan_box_columns: cột {start_col}-{end_col} -> "
+        f"{len(box_columns)} cột thùng hợp lệ"
+    )
+    return box_columns
+
+
+def scan_size_columns(
+    worksheet,
+    size_column: str,
+    start_row: int,
+    end_row: int,
+    box_columns: Dict[int, Tuple[int, int]]
+) -> Dict[str, SizeLayout]:
+    if not box_columns:
+        logger.warning("scan_size_columns: không có cột thùng nào, bỏ qua")
+        return {}
+
+    try:
+        raw_sizes = worksheet.Range(
+            f"{size_column}{start_row}:{size_column}{end_row}"
+        ).Value
+    except Exception as e:
+        logger.warning(f"Không đọc được cột size {size_column}: {e}")
+        return {}
+
+    if raw_sizes is None:
+        return {}
+    if not isinstance(raw_sizes, tuple):
+        raw_sizes = ((raw_sizes,),)
+
+    size_to_row: Dict[str, int] = {}
+    for row_offset, row_tuple in enumerate(raw_sizes):
+        cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
+        if cell_value is None or str(cell_value).strip() == "":
+            continue
+        size_str = normalize_size_value(cell_value)
+        if size_str and size_str not in size_to_row:
+            size_to_row[size_str] = start_row + row_offset
+
+    if not size_to_row:
+        logger.warning(f"scan_size_columns: không tìm thấy size nào ở cột {size_column}")
+        return {}
+
+    min_col = min(box_columns)
+    max_col = max(box_columns)
+
+    try:
+        block = worksheet.Range(
+            worksheet.Cells(start_row, min_col),
+            worksheet.Cells(end_row, max_col)
+        ).Value
+    except Exception as e:
+        logger.warning(f"Không đọc được khối số lượng: {e}")
+        return {}
+
+    if block is None:
+        return {}
+    if not isinstance(block, tuple):
+        block = ((block,),)
+
+    sorted_columns = sorted(box_columns)
+    layouts: Dict[str, SizeLayout] = {}
+
+    for size, row in size_to_row.items():
+        row_offset = row - start_row
+        if row_offset < 0 or row_offset >= len(block):
+            continue
+
+        row_data = block[row_offset]
+        if not isinstance(row_data, tuple):
+            row_data = (row_data,)
+
+        layout = SizeLayout(size=size, row=row)
+
+        for column_number in sorted_columns:
+            col_offset = column_number - min_col
+            if col_offset < 0 or col_offset >= len(row_data):
+                continue
+
+            cell_value = row_data[col_offset]
+            if cell_value is None:
+                continue
+
+            try:
+                quantity = int(float(cell_value))
+            except (ValueError, TypeError):
+                logger.warning(
+                    f"Size {size} tại cột {column_number} có giá trị không hợp lệ: {cell_value}"
+                )
+                continue
+
+            if quantity <= 0:
+                continue
+
+            layout.total_pcs += quantity
+            layout.columns.append(column_number)
+
+        if layout.columns:
+            layouts[size] = layout
+
+    multi_column = [s for s, l in layouts.items() if len(l.columns) > 1]
+    logger.info(
+        f"scan_size_columns: cột {size_column}[{start_row}:{end_row}] -> "
+        f"{len(size_to_row)} size trong sheet, {len(layouts)} size có số lượng, "
+        f"{len(multi_column)} size trải nhiều cột"
+    )
+
+    return layouts
