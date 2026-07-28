@@ -27,20 +27,27 @@ class SizeQuantityDisplayManager:
         start_row: int,
         end_row: int
     ) -> Dict[str, List[int]]:
-        col_num = self._column_letter_to_number(column)
         size_rows: Dict[str, List[int]] = {}
-        
-        for row in range(start_row, end_row + 1):
-            cell_value = worksheet.Cells(row, col_num).Value
-            
+
+        raw_values = worksheet.Range(f"{column}{start_row}:{column}{end_row}").Value
+
+        if raw_values is None:
+            return size_rows
+
+        if not isinstance(raw_values, tuple):
+            raw_values = ((raw_values,),)
+
+        for row_offset, row_tuple in enumerate(raw_values):
+            cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
+
             if cell_value is not None:
                 size_str = normalize_size_value(cell_value)
 
                 if size_str:
                     if size_str not in size_rows:
                         size_rows[size_str] = []
-                    size_rows[size_str].append(row)
-        
+                    size_rows[size_str].append(start_row + row_offset)
+
         logger.info(f"Đã map {len(size_rows)} sizes với các dòng tương ứng")
         return size_rows
     
@@ -69,6 +76,7 @@ class SizeQuantityDisplayManager:
 
         try:
             excel_app.ScreenUpdating = False
+            excel_app.Calculation = -4135  # xlCalculationManual
 
             for position, size in enumerate(selected_sizes, start=1):
                 column_number = 6 + position
@@ -102,6 +110,7 @@ class SizeQuantityDisplayManager:
             logger.error(f"Lỗi khi ghi số lượng vào Excel: {e}", exc_info=True)
             raise
         finally:
+            excel_app.Calculation = -4105  # xlCalculationAutomatic
             excel_app.ScreenUpdating = True
     
     def get_current_quantities(
@@ -124,36 +133,54 @@ class SizeQuantityDisplayManager:
 
         current_quantities: Dict[str, Optional[int]] = {}
 
+        if not selected_sizes:
+            return current_quantities
+
+        block_values = None
+        max_column = 6 + len(selected_sizes)
+        try:
+            block_values = worksheet.Range(
+                worksheet.Cells(start_row, 7),
+                worksheet.Cells(end_row, max_column)
+            ).Value
+        except Exception as e:
+            logger.warning(f"Lỗi khi đọc vùng số lượng ({start_row}:{end_row}): {e}")
+
+        if block_values is not None and not isinstance(block_values, tuple):
+            block_values = ((block_values,),)
+
         for position, size in enumerate(selected_sizes, start=1):
             column_number = 6 + position
 
             if size in size_row_mapping:
                 row_number = size_row_mapping[size][0]
 
-                try:
-                    cell_value = worksheet.Cells(row_number, column_number).Value
+                cell_value = None
+                if block_values is not None:
+                    row_offset = row_number - start_row
+                    col_offset = column_number - 7
+                    if 0 <= row_offset < len(block_values):
+                        row_data = block_values[row_offset]
+                        if not isinstance(row_data, tuple):
+                            row_data = (row_data,)
+                        if 0 <= col_offset < len(row_data):
+                            cell_value = row_data[col_offset]
 
-                    if cell_value is not None:
-                        try:
-                            quantity = int(cell_value)
-                            current_quantities[size] = quantity
-                            logger.info(
-                                f"Đọc size {size}: {quantity} thùng từ cell "
-                                f"({row_number}, {column_number})"
-                            )
-                        except (ValueError, TypeError):
-                            current_quantities[size] = None
-                            logger.warning(
-                                f"Size {size} tại cell ({row_number}, {column_number}) "
-                                f"có giá trị không hợp lệ: {cell_value}"
-                            )
-                    else:
+                if cell_value is not None:
+                    try:
+                        quantity = int(cell_value)
+                        current_quantities[size] = quantity
+                        logger.info(
+                            f"Đọc size {size}: {quantity} thùng từ cell "
+                            f"({row_number}, {column_number})"
+                        )
+                    except (ValueError, TypeError):
                         current_quantities[size] = None
-                except Exception as e:
-                    logger.warning(
-                        f"Lỗi khi đọc cell ({row_number}, {column_number}) "
-                        f"cho size {size}: {e}"
-                    )
+                        logger.warning(
+                            f"Size {size} tại cell ({row_number}, {column_number}) "
+                            f"có giá trị không hợp lệ: {cell_value}"
+                        )
+                else:
                     current_quantities[size] = None
             else:
                 logger.warning(f"Size {size} không tìm thấy trong mapping")
@@ -177,6 +204,38 @@ class SizeQuantityDisplayManager:
             return False
         except Exception:
             return False
+
+    def _read_formula_columns(
+        self,
+        worksheet: CDispatch,
+        row: int,
+        start_col: int,
+        end_col: int
+    ) -> Dict[int, bool]:
+        formula_cols: Dict[int, bool] = {}
+
+        try:
+            formulas_raw = worksheet.Range(
+                worksheet.Cells(row, start_col),
+                worksheet.Cells(row, end_col)
+            ).Formula
+        except Exception as e:
+            logger.warning(f"Lỗi khi đọc công thức dòng {row}: {e}")
+            return formula_cols
+
+        if formulas_raw is None:
+            return formula_cols
+
+        if not isinstance(formulas_raw, tuple):
+            formulas_raw = ((formulas_raw,),)
+
+        formula_row = formulas_raw[0] if isinstance(formulas_raw[0], tuple) else formulas_raw
+
+        for col_offset, formula in enumerate(formula_row):
+            has_formula = isinstance(formula, str) and formula.startswith("=")
+            formula_cols[start_col + col_offset] = has_formula
+
+        return formula_cols
 
     def write_allocated_quantities_to_excel(
         self,
@@ -251,8 +310,20 @@ class SizeQuantityDisplayManager:
 
         try:
             excel_app.ScreenUpdating = False
+            excel_app.Calculation = -4135  # xlCalculationManual
 
             processed_columns = set()
+
+            start_formula_cols: Dict[int, bool] = {}
+            end_formula_cols: Dict[int, bool] = {}
+            if column_assignments:
+                max_assigned_col = max(a['column'] for a in column_assignments)
+                start_formula_cols = self._read_formula_columns(
+                    worksheet, box_start_row, 7, max_assigned_col
+                )
+                end_formula_cols = self._read_formula_columns(
+                    worksheet, box_end_row, 7, max_assigned_col
+                )
 
             for assignment in column_assignments:
                 size = assignment['size']
@@ -275,12 +346,15 @@ class SizeQuantityDisplayManager:
                 written_count += 1
 
                 if column_number not in processed_columns:
-                    start_has_formula = self._has_formula(
-                        worksheet, box_start_row, column_number
-                    )
-                    end_has_formula = self._has_formula(
-                        worksheet, box_end_row, column_number
-                    )
+                    if column_number in start_formula_cols:
+                        start_has_formula = start_formula_cols[column_number]
+                    else:
+                        start_has_formula = self._has_formula(worksheet, box_start_row, column_number)
+
+                    if column_number in end_formula_cols:
+                        end_has_formula = end_formula_cols[column_number]
+                    else:
+                        end_has_formula = self._has_formula(worksheet, box_end_row, column_number)
 
                     if not start_has_formula:
                         worksheet.Cells(box_start_row, column_number).Value = box_start
@@ -316,4 +390,5 @@ class SizeQuantityDisplayManager:
             logger.error(f"Loi khi ghi so luong vao Excel: {e}", exc_info=True)
             raise
         finally:
+            excel_app.Calculation = -4105  # xlCalculationAutomatic
             excel_app.ScreenUpdating = True

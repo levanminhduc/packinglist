@@ -41,36 +41,63 @@ def setup_logging(
     logger.info("Logging đã được cấu hình")
 
 
-def find_last_data_row(worksheet, col_num: int, start_row: int = 19, max_scan: int = 10000) -> int:
+def find_last_data_row(worksheet, col_num: int, start_row: int = 19, max_scan: int = 10000,
+                       chunk_size: int = 500) -> int:
     """
     Tìm dòng cuối cùng có dữ liệu trong worksheet (COM automation).
-    Quét từ start_row xuống cho đến khi gặp ô trống.
+    Quét từ start_row xuống cho đến khi gặp ô trống, đọc theo khối để giảm COM calls.
 
     Args:
         worksheet: COM worksheet object
         col_num: Số cột cần quét (1-based)
         start_row: Dòng bắt đầu quét
         max_scan: Giới hạn số dòng quét tối đa
+        chunk_size: Số dòng đọc mỗi lần qua COM
 
     Returns:
         Số dòng cuối cùng có dữ liệu, hoặc start_row nếu không tìm thấy
     """
+    limit = start_row + max_scan
+    first_empty = limit + 1
     row = start_row
-    while row <= start_row + max_scan:
+
+    while row <= limit:
+        chunk_end = min(row + chunk_size - 1, limit)
         try:
-            cell_value = worksheet.Cells(row, col_num).Value
-            if cell_value is None or str(cell_value).strip() == "":
-                break
-            row += 1
+            raw = worksheet.Range(
+                worksheet.Cells(row, col_num),
+                worksheet.Cells(chunk_end, col_num)
+            ).Value
         except Exception:
+            first_empty = row
             break
 
-    result = row - 1
+        if raw is None:
+            first_empty = row
+            break
+
+        if not isinstance(raw, tuple):
+            raw = ((raw,),)
+
+        empty_offset = None
+        for offset, row_tuple in enumerate(raw):
+            cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
+            if cell_value is None or str(cell_value).strip() == "":
+                empty_offset = offset
+                break
+
+        if empty_offset is not None:
+            first_empty = row + empty_offset
+            break
+
+        row = chunk_end + 1
+
+    result = first_empty - 1
     if result < start_row:
         logger.warning(f"Không tìm thấy dữ liệu từ dòng {start_row}, cột {col_num}")
         return start_row
 
-    logger.info(f"Nhận diện dòng cuối: {result} (cột {col_num}, bắt đầu từ {start_row})")
+    logger.debug(f"Nhận diện dòng cuối: {result} (cột {col_num}, bắt đầu từ {start_row})")
     return result
 
 

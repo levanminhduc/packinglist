@@ -41,18 +41,14 @@ class POUpdateManager:
     def update_po_bulk(self, worksheet, new_po: str, column: str = 'A') -> int:
         start_row = 19
         end_row = self._find_last_data_row(worksheet, column)
-        col_num = self._column_to_number(column)
-        
-        updated_count = 0
-        
+
         try:
-            for row in range(start_row, end_row + 1):
-                worksheet.Cells(row, col_num).Value = new_po
-                updated_count += 1
-            
+            worksheet.Range(f"{column}{start_row}:{column}{end_row}").Value = new_po
+            updated_count = end_row - start_row + 1
+
             logger.info(f"Đã cập nhật {updated_count} dòng PO thành '{new_po}'")
             return updated_count
-            
+
         except Exception as e:
             logger.error(f"Lỗi khi cập nhật PO: {e}")
             raise RuntimeError(f"Không thể cập nhật PO: {str(e)}")

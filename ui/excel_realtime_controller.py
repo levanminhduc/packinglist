@@ -4,7 +4,9 @@ from typing import List, Dict, Optional, Callable, Tuple, TypeVar, Any
 from pathlib import Path
 import logging
 import math
+import queue
 import re
+import threading
 import time
 
 from excel_automation.excel_com_manager import ExcelCOMManager
@@ -63,6 +65,7 @@ class ExcelRealtimeController:
         self._auto_refresh_interval: int = 3000
         self._cached_sizes: List[str] = []
         self._cached_sheet_names: List[str] = []
+        self._sheets_poll_tick: int = 0
 
         self.po_updated: bool = False
         self.color_updated: bool = False
@@ -1365,14 +1368,47 @@ class ExcelRealtimeController:
         available_sizes = []
 
         def run_parse_steps():
-            nonlocal pdf_data, available_sizes
-
             try:
                 progress.start_step(0)
                 progress.complete_step(0)
 
                 progress.start_step(1)
-                pdf_data = PDFPOParser.parse(file_path)
+            except Exception as e:
+                step = progress.current_step
+                logger.error(f"Lỗi tại bước {step}: {e}")
+                progress.show_error(step, str(e), run_parse_steps)
+                return
+
+            result_queue: "queue.Queue[Tuple[Optional[Any], Optional[Exception]]]" = queue.Queue()
+
+            def parse_worker():
+                try:
+                    result_queue.put((PDFPOParser.parse(file_path), None))
+                except Exception as worker_error:
+                    result_queue.put((None, worker_error))
+
+            threading.Thread(target=parse_worker, daemon=True).start()
+            self.root.after(100, lambda: poll_parse_result(result_queue))
+
+        def poll_parse_result(result_queue: "queue.Queue") -> None:
+            try:
+                parsed, error = result_queue.get_nowait()
+            except queue.Empty:
+                self.root.after(100, lambda: poll_parse_result(result_queue))
+                return
+
+            if error is not None:
+                logger.error(f"Lỗi tại bước 1: {error}")
+                progress.show_error(1, str(error), run_parse_steps)
+                return
+
+            continue_after_parse(parsed)
+
+        def continue_after_parse(parsed) -> None:
+            nonlocal pdf_data, available_sizes
+
+            try:
+                pdf_data = parsed
                 progress.complete_step(1)
 
                 progress.start_step(2)
@@ -1709,7 +1745,7 @@ class ExcelRealtimeController:
             return
 
         config = BoxListExportConfig()
-        manager = BoxListExportManager(config)
+        manager = BoxListExportManager(config, self.config)
         items_per_box = self._extract_items_per_box()
 
         def restore_screen_updating():
@@ -2031,6 +2067,13 @@ class ExcelRealtimeController:
     def _check_sheets_changed(self) -> None:
         try:
             if not self.com_manager:
+                return
+
+            self._sheets_poll_tick += 1
+            sheet_count = self.com_manager.get_sheet_count()
+
+            if (sheet_count == len(self._cached_sheet_names)
+                    and self._sheets_poll_tick % 5 != 0):
                 return
 
             new_sheet_names = self.com_manager.get_sheet_names()

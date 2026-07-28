@@ -1,12 +1,17 @@
 from dataclasses import dataclass, field
-from typing import List, Dict, Tuple, Optional
+from typing import List, Dict, Tuple, Optional, Any
 from win32com.client import CDispatch
 import win32clipboard
 import logging
 import math
 
 from excel_automation.box_list_export_config import BoxListExportConfig
-from excel_automation.utils import get_size_sort_key, normalize_size_value
+from excel_automation.size_filter_config import SizeFilterConfig
+from excel_automation.utils import (
+    get_size_sort_key,
+    normalize_size_value,
+    find_last_data_row,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,9 +94,45 @@ class BoxListExportResult:
 
 class BoxListExportManager:
     
-    def __init__(self, config: BoxListExportConfig):
+    MAX_SIZE_ROW_SCAN = 2000
+
+    def __init__(
+        self,
+        config: BoxListExportConfig,
+        size_filter_config: Optional[SizeFilterConfig] = None
+    ):
         self.config = config
-    
+        self.size_filter_config = size_filter_config or SizeFilterConfig()
+        self.last_diagnostics: Dict[str, Any] = {}
+
+    def _resolve_size_location(self, worksheet: CDispatch) -> Tuple[str, int, int]:
+        size_column = self.size_filter_config.get_column()
+        size_data_start_row = self.size_filter_config.get_start_row()
+
+        configured_end_row = max(
+            self.size_filter_config.get_end_row(),
+            self.config.get_size_data_end_row()
+        )
+
+        try:
+            detected_end_row = find_last_data_row(
+                worksheet, 1, size_data_start_row, max_scan=self.MAX_SIZE_ROW_SCAN
+            )
+        except Exception as e:
+            logger.warning(f"Không dò được dòng cuối cột A, dùng cấu hình: {e}")
+            detected_end_row = size_data_start_row
+
+        size_data_end_row = max(configured_end_row, detected_end_row)
+
+        box_column = self.config.get_size_column()
+        if box_column != size_column:
+            logger.warning(
+                f"Cột size trong box_list_export_config ({box_column}) khác "
+                f"size_filter_config ({size_column}); dùng {size_column}"
+            )
+
+        return size_column, size_data_start_row, size_data_end_row
+
     def read_box_ranges(
         self,
         worksheet: CDispatch,
@@ -100,23 +141,29 @@ class BoxListExportManager:
         box_start_row = self.config.get_box_start_row()
         box_end_row = self.config.get_box_end_row()
         carton_count_row = self.config.get_carton_count_row()
-        size_column = self.config.get_size_column()
-        size_data_start_row = self.config.get_size_data_start_row()
 
+        size_column, size_data_start_row, size_data_end_row = self._resolve_size_location(
+            worksheet
+        )
         size_column_number = self._column_letter_to_number(size_column)
+
+        read_errors: List[str] = []
 
         try:
             used_range = worksheet.UsedRange
             max_column = used_range.Column + used_range.Columns.Count - 1
             scan_end_column = max(39, max_column + 1)
-        except Exception:
+        except Exception as e:
+            read_errors.append(f"UsedRange: {e}")
+            logger.warning(f"Không đọc được UsedRange, dùng mặc định 39 cột: {e}")
             scan_end_column = 39
 
-        size_data_end_row = self.config.get_size_data_end_row()
         try:
             range_str = f"{size_column}{size_data_start_row}:{size_column}{size_data_end_row}"
             raw_size_values = worksheet.Range(range_str).Value
-        except Exception:
+        except Exception as e:
+            read_errors.append(f"Cột size {size_column}: {e}")
+            logger.warning(f"Không đọc được cột size {size_column}: {e}")
             raw_size_values = None
 
         size_to_row: Dict[str, int] = {}
@@ -130,15 +177,17 @@ class BoxListExportManager:
                     if size_str:
                         size_to_row[size_str] = size_data_start_row + row_offset
 
-        start_col = 7
-        end_col = scan_end_column - 1
+        start_col = size_column_number + 1
+        end_col = max(scan_end_column - 1, start_col)
 
         try:
             box_start_values_raw = worksheet.Range(
                 worksheet.Cells(box_start_row, start_col),
                 worksheet.Cells(box_start_row, end_col)
             ).Value
-        except Exception:
+        except Exception as e:
+            read_errors.append(f"Dòng từ-thùng {box_start_row}: {e}")
+            logger.warning(f"Không đọc được dòng từ-thùng {box_start_row}: {e}")
             box_start_values_raw = None
 
         try:
@@ -146,7 +195,9 @@ class BoxListExportManager:
                 worksheet.Cells(box_end_row, start_col),
                 worksheet.Cells(box_end_row, end_col)
             ).Value
-        except Exception:
+        except Exception as e:
+            read_errors.append(f"Dòng đến-thùng {box_end_row}: {e}")
+            logger.warning(f"Không đọc được dòng đến-thùng {box_end_row}: {e}")
             box_end_values_raw = None
 
         try:
@@ -154,7 +205,9 @@ class BoxListExportManager:
                 worksheet.Cells(carton_count_row, start_col),
                 worksheet.Cells(carton_count_row, end_col)
             ).Value
-        except Exception:
+        except Exception as e:
+            read_errors.append(f"Dòng số carton {carton_count_row}: {e}")
+            logger.warning(f"Không đọc được dòng số carton {carton_count_row}: {e}")
             carton_count_values_raw = None
 
         if box_start_values_raw is not None and not isinstance(box_start_values_raw, tuple):
@@ -173,13 +226,19 @@ class BoxListExportManager:
         )
 
         box_ranges: Dict[str, List[Tuple[int, int, int, int]]] = {}
+        sizes_matched = 0
+        sizes_with_quantity = 0
 
         for size in selected_sizes:
             if size not in size_to_row:
-                logger.warning(f"Size {size} không tìm thấy trong cột {size_column}")
+                logger.warning(
+                    f"Size {size} không tìm thấy trong cột {size_column}"
+                    f"[{size_data_start_row}:{size_data_end_row}]"
+                )
                 box_ranges[size] = []
                 continue
 
+            sizes_matched += 1
             size_row = size_to_row[size]
 
             try:
@@ -187,7 +246,9 @@ class BoxListExportManager:
                     worksheet.Cells(size_row, start_col),
                     worksheet.Cells(size_row, end_col)
                 ).Value
-            except Exception:
+            except Exception as e:
+                read_errors.append(f"Dòng size {size} ({size_row}): {e}")
+                logger.warning(f"Không đọc được dòng {size_row} của size {size}: {e}")
                 box_ranges[size] = []
                 continue
 
@@ -197,6 +258,7 @@ class BoxListExportManager:
             size_row_values = size_row_values_raw[0] if size_row_values_raw else ()
 
             size_box_ranges: List[Tuple[int, int, int, int]] = []
+            has_quantity = False
 
             for col_offset in range(len(size_row_values)):
                 column_number = start_col + col_offset
@@ -212,13 +274,47 @@ class BoxListExportManager:
                 except (ValueError, TypeError):
                     continue
 
+                has_quantity = True
+
                 if column_number not in column_box_info:
                     continue
 
                 box_start, box_end = column_box_info[column_number]
                 size_box_ranges.append((box_start, box_end, column_number, quantity))
 
+            if has_quantity:
+                sizes_with_quantity += 1
+
             box_ranges[size] = size_box_ranges
+
+        self.last_diagnostics = {
+            'size_column': size_column,
+            'size_start_row': size_data_start_row,
+            'size_end_row': size_data_end_row,
+            'sizes_in_column': len(size_to_row),
+            'sizes_selected': len(selected_sizes),
+            'sizes_matched': sizes_matched,
+            'sizes_with_quantity': sizes_with_quantity,
+            'box_start_row': box_start_row,
+            'box_end_row': box_end_row,
+            'carton_count_row': carton_count_row,
+            'scan_col_start': start_col,
+            'scan_col_end': end_col,
+            'box_columns': len(column_box_info),
+            'read_errors': read_errors,
+        }
+
+        logger.info(
+            f"read_box_ranges: cột size {size_column}"
+            f"[{size_data_start_row}:{size_data_end_row}] -> {len(size_to_row)} size trong sheet, "
+            f"{sizes_matched}/{len(selected_sizes)} size đã chọn khớp, "
+            f"{sizes_with_quantity} size có số lượng; "
+            f"dải thùng dòng {box_start_row}/{box_end_row} cột "
+            f"{self._column_number_to_letter(start_col)}-{self._column_number_to_letter(end_col)} "
+            f"-> {len(column_box_info)} cột thùng hợp lệ"
+        )
+        if read_errors:
+            logger.warning(f"read_box_ranges gặp {len(read_errors)} lỗi đọc: {read_errors}")
 
         return box_ranges
 
@@ -269,6 +365,15 @@ class BoxListExportManager:
                 column_box_info[column_number] = (partial_box, partial_box)
             logger.info(
                 f"Thùng lẻ: {len(partial_columns)} cột được gán thùng {partial_box}"
+            )
+
+        if not column_box_info:
+            logger.warning(
+                f"Không dựng được dải thùng nào từ cột "
+                f"{self._column_number_to_letter(start_col)}-"
+                f"{self._column_number_to_letter(end_col)}: "
+                f"{len(box_start_values)} ô từ-thùng, {len(box_end_values)} ô đến-thùng, "
+                f"{len(carton_count_values)} ô số carton đã đọc"
             )
 
         return column_box_info
@@ -518,6 +623,45 @@ class BoxListExportManager:
     ) -> Dict[str, List[Tuple[int, int, int, int]]]:
         return self.read_box_ranges(worksheet, selected_sizes)
 
+    def _build_empty_result_message(self) -> str:
+        diagnostics = self.last_diagnostics
+        if not diagnostics:
+            return "Không có size nào có dữ liệu box hợp lệ"
+
+        base = "Không có size nào có dữ liệu box hợp lệ."
+        parts: List[str] = []
+
+        if diagnostics.get('sizes_matched', 0) == 0:
+            parts.append(
+                f"Không tìm thấy size nào đã chọn trong cột "
+                f"{diagnostics.get('size_column')} dòng "
+                f"{diagnostics.get('size_start_row')}-{diagnostics.get('size_end_row')} "
+                f"(sheet có {diagnostics.get('sizes_in_column', 0)} size ở dải này)."
+            )
+            parts.append("Kiểm tra lại cột size trong cấu hình và sheet đang chọn.")
+        elif diagnostics.get('box_columns', 0) == 0:
+            parts.append(
+                f"Không đọc được dải thùng ở dòng {diagnostics.get('box_start_row')} "
+                f"(từ thùng) và {diagnostics.get('box_end_row')} (đến thùng), "
+                f"cột {self._column_number_to_letter(diagnostics.get('scan_col_start', 7))}-"
+                f"{self._column_number_to_letter(diagnostics.get('scan_col_end', 38))}."
+            )
+            parts.append("Kiểm tra hai dòng số thùng trong file có đúng vị trí không.")
+        elif diagnostics.get('sizes_with_quantity', 0) == 0:
+            parts.append("Các size đã chọn chưa có ô số lượng nào lớn hơn 0.")
+        else:
+            parts.append(
+                f"Có {diagnostics.get('sizes_with_quantity')} size với số lượng nhưng "
+                f"các cột đó nằm ngoài {diagnostics.get('box_columns')} cột thùng đã dựng được."
+            )
+
+        read_errors = diagnostics.get('read_errors') or []
+        if read_errors:
+            parts.append(f"Lỗi đọc Excel: {'; '.join(read_errors[:3])}")
+
+        logger.error(f"Xuất danh sách thùng thất bại. Chẩn đoán: {diagnostics}")
+        return base + "\n\n" + "\n".join(parts)
+
     def step_analyze_and_build_result(
         self,
         workbook: CDispatch,
@@ -534,7 +678,7 @@ class BoxListExportManager:
         if valid_count == 0:
             return BoxListExportResult(
                 success=False,
-                error_message="Không có size nào có dữ liệu box hợp lệ"
+                error_message=self._build_empty_result_message()
             )
 
         box_ranges = self.detect_combined_sizes(
@@ -714,4 +858,11 @@ class BoxListExportManager:
         for char in column:
             result = result * 26 + (ord(char) - ord('A') + 1)
         return result
+
+    def _column_number_to_letter(self, column_number: int) -> str:
+        letters = ""
+        while column_number > 0:
+            column_number, remainder = divmod(column_number - 1, 26)
+            letters = chr(ord('A') + remainder) + letters
+        return letters
 

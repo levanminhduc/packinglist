@@ -1,12 +1,19 @@
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, Optional
+import json
 import logging
 import re
+import time
 
 from excel_automation.pdf_text_extractor import extract_pdf_text
+from excel_automation.path_helper import get_config_path
 
 logger = logging.getLogger(__name__)
+
+_PARSE_CACHE_FILE = "data/cache/pdf_parse_cache.json"
+_PARSE_CACHE_MAX_ENTRIES = 20
+_memory_cache: Dict[str, "PDFPOData"] = {}
 
 
 @dataclass
@@ -19,6 +26,73 @@ class PDFPOData:
     source_file: str = ""
     ordertotal_from_pdf: Optional[int] = None
     quantity_mismatch: bool = False
+
+
+def _build_cache_key(path: Path) -> str:
+    stat = path.stat()
+    return f"{path.resolve()}|{stat.st_mtime_ns}|{stat.st_size}"
+
+
+def _load_disk_cache() -> Dict[str, dict]:
+    try:
+        cache_file = get_config_path(_PARSE_CACHE_FILE)
+        if not cache_file.exists():
+            return {}
+        with open(cache_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return data
+        return {}
+    except Exception as e:
+        logger.warning(f"Không đọc được cache parse PDF: {e}")
+        return {}
+
+
+def _save_disk_cache(cache: Dict[str, dict]) -> None:
+    try:
+        if len(cache) > _PARSE_CACHE_MAX_ENTRIES:
+            oldest_first = sorted(
+                cache.items(),
+                key=lambda item: item[1].get("cached_at", 0)
+            )
+            cache = dict(oldest_first[-_PARSE_CACHE_MAX_ENTRIES:])
+
+        cache_file = get_config_path(_PARSE_CACHE_FILE)
+        with open(cache_file, "w", encoding="utf-8") as f:
+            json.dump(cache, f, ensure_ascii=False)
+    except Exception as e:
+        logger.warning(f"Không ghi được cache parse PDF: {e}")
+
+
+def _get_cached_parse(cache_key: str) -> Optional["PDFPOData"]:
+    if cache_key in _memory_cache:
+        logger.info(f"Cache hit (memory) cho parse PDF: {cache_key}")
+        return _memory_cache[cache_key]
+
+    disk_cache = _load_disk_cache()
+    entry = disk_cache.get(cache_key)
+    if entry is None:
+        return None
+
+    try:
+        payload = {k: v for k, v in entry.items() if k != "cached_at"}
+        data = PDFPOData(**payload)
+        _memory_cache[cache_key] = data
+        logger.info(f"Cache hit (disk) cho parse PDF: {cache_key}")
+        return data
+    except Exception as e:
+        logger.warning(f"Cache parse PDF không hợp lệ, bỏ qua: {e}")
+        return None
+
+
+def _store_cached_parse(cache_key: str, data: "PDFPOData") -> None:
+    _memory_cache[cache_key] = data
+
+    disk_cache = _load_disk_cache()
+    entry = asdict(data)
+    entry["cached_at"] = time.time()
+    disk_cache[cache_key] = entry
+    _save_disk_cache(disk_cache)
 
 
 class PDFPOParser:
@@ -99,6 +173,15 @@ class PDFPOParser:
         if not path.exists():
             raise RuntimeError(f"Không thể đọc file PDF: File không tồn tại: {file_path}")
 
+        cache_key: Optional[str] = None
+        try:
+            cache_key = _build_cache_key(path)
+            cached = _get_cached_parse(cache_key)
+            if cached is not None:
+                return cached
+        except Exception as e:
+            logger.warning(f"Lỗi khi kiểm tra cache parse PDF: {e}")
+
         try:
             full_text = extract_pdf_text(str(path))
         except Exception as e:
@@ -126,7 +209,7 @@ class PDFPOParser:
             f"{len(size_quantities)} sizes, total={total_quantity}"
         )
 
-        return PDFPOData(
+        data = PDFPOData(
             raw_po=raw_po,
             po_number=po_number,
             color_code=color_code,
@@ -136,3 +219,11 @@ class PDFPOParser:
             ordertotal_from_pdf=ordertotal,
             quantity_mismatch=mismatch
         )
+
+        if cache_key is not None:
+            try:
+                _store_cached_parse(cache_key, data)
+            except Exception as e:
+                logger.warning(f"Lỗi khi lưu cache parse PDF: {e}")
+
+        return data
