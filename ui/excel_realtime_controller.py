@@ -15,6 +15,7 @@ from excel_automation.dialog_config_manager import DialogConfigManager
 from excel_automation.size_quantity_display_manager import SizeQuantityDisplayManager
 from excel_automation.box_list_export_config import BoxListExportConfig
 from excel_automation.box_list_export_manager import BoxListExportManager
+from excel_automation.box_column_scanner import scan_box_columns, scan_size_columns
 from ui.box_list_export_progress_dialog import BoxListExportProgressDialog
 from excel_automation.carton_allocation_calculator import (
     CartonAllocationCalculator,
@@ -50,6 +51,7 @@ class ExcelRealtimeController:
         self.action_frame: Optional[ttk.Frame] = None
 
         self.quantity_entries: Dict[str, ttk.Entry] = {}
+        self.size_column_map: Dict[str, List[int]] = {}
         self.items_per_box: Optional[int] = None
         self.allocation_result: Optional[AllocationResult] = None
         self.box_count_frame: Optional[ttk.LabelFrame] = None
@@ -754,38 +756,77 @@ class ExcelRealtimeController:
         if not self.com_manager or not self.available_sizes:
             return
 
+        self.size_column_map = {}
+
         try:
             self.status_label.config(text="Đang đọc số liệu từ Excel...")
             self.root.update()
 
-            display_manager = SizeQuantityDisplayManager(self.config)
+            try:
+                used_range = self.com_manager.worksheet.UsedRange
+                scan_end_column = used_range.Column + used_range.Columns.Count - 1
+            except Exception as e:
+                logger.warning(f"Không đọc được UsedRange, dùng mặc định 38 cột: {e}")
+                scan_end_column = 38
 
-            current_quantities = display_manager.get_current_quantities(
+            box_columns = scan_box_columns(
                 self.com_manager.worksheet,
-                self.available_sizes,
-                self.config.get_column()
+                start_col=7,
+                end_col=max(scan_end_column, 7)
+            )
+
+            if not box_columns:
+                self.status_label.config(
+                    text=f"Đã quét {len(self.available_sizes)} sizes - Chưa có dải thùng"
+                )
+                logger.info("Không tìm thấy dải thùng nào, sheet chưa được xử lý")
+                return
+
+            layouts = scan_size_columns(
+                self.com_manager.worksheet,
+                self.config.get_column(),
+                self.config.get_start_row(),
+                self.com_manager.detect_end_row(),
+                box_columns
             )
 
             loaded_count = 0
-            for size, quantity in current_quantities.items():
-                if size in self.quantity_entries and quantity is not None:
-                    entry = self.quantity_entries[size]
-                    entry.delete(0, tk.END)
-                    entry.insert(0, str(quantity))
-                    self.checkboxes[size].set(True)
-                    loaded_count += 1
+            multi_column_sizes: List[str] = []
+
+            for size, layout in layouts.items():
+                if size not in self.checkboxes or size not in self.quantity_entries:
+                    logger.warning(f"Size {size} có dữ liệu nhưng không có trên UI")
+                    continue
+
+                entry = self.quantity_entries[size]
+                entry.delete(0, tk.END)
+                entry.insert(0, str(layout.total_pcs))
+                self.checkboxes[size].set(True)
+                self.size_column_map[size] = layout.columns
+                loaded_count += 1
+
+                if len(layout.columns) > 1:
+                    multi_column_sizes.append(size)
 
             if loaded_count > 0:
-                self.status_label.config(
-                    text=f"Đã load {loaded_count} số liệu từ Excel"
-                )
+                status = f"Đã load {loaded_count} size từ Excel"
+                if multi_column_sizes:
+                    status += (
+                        f" - {len(multi_column_sizes)} size trải nhiều cột "
+                        f"({', '.join(multi_column_sizes)}), sửa trực tiếp trong Excel"
+                    )
+                self.status_label.config(text=status)
                 self._update_box_count_display()
             else:
                 self.status_label.config(
                     text=f"Đã quét {len(self.available_sizes)} sizes - Chưa có số liệu"
                 )
 
-            logger.info(f"Đã load {loaded_count} số liệu từ Excel")
+            logger.info(
+                f"Đã load {loaded_count} size từ Excel, "
+                f"{len(box_columns)} cột thùng, "
+                f"{len(multi_column_sizes)} size trải nhiều cột"
+            )
 
         except Exception as e:
             logger.error(f"Lỗi khi load số liệu từ Excel: {e}")
@@ -914,7 +955,8 @@ class ExcelRealtimeController:
                     selected_sizes,
                     size_quantities,
                     current_quantities,
-                    self.config.get_column()
+                    self.config.get_column(),
+                    column_map=self.size_column_map or None
                 )
                 self.status_label.config(
                     text=f"✓ Đã tự động lưu {written_count} cells vào Excel"
@@ -1145,7 +1187,8 @@ class ExcelRealtimeController:
                     selected_sizes,
                     size_quantities,
                     current_quantities,
-                    self.config.get_column()
+                    self.config.get_column(),
+                    column_map=self.size_column_map or None
                 )
 
                 details = "\n".join([
@@ -1493,6 +1536,7 @@ class ExcelRealtimeController:
 
                 if start_from <= 7:
                     progress.start_step(7)
+                    self.size_column_map = {}
                     selected_sizes = [
                         size for size in size_quantities.keys()
                         if size in self.checkboxes
@@ -1686,7 +1730,8 @@ class ExcelRealtimeController:
                     selected_sizes,
                     quantities,
                     current_quantities,
-                    self.config.get_column()
+                    self.config.get_column(),
+                    column_map=self.size_column_map or None
                 )
 
                 details = "\n".join([
