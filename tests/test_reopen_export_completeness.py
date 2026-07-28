@@ -138,7 +138,7 @@ class TestMoLaiSheetDaXuLy(unittest.TestCase):
             self.worksheet, self.worksheet, selected_sizes, box_ranges_dict, 10
         )
 
-        self.assertLess(result.total_boxes, 108)
+        self.assertEqual(result.total_boxes, 82)
 
 
 if __name__ == '__main__':
