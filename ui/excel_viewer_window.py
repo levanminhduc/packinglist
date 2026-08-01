@@ -645,16 +645,22 @@ class ExcelViewerWindow:
             import subprocess
             import sys
 
-            controller_script = Path(__file__).parent.parent / "excel_realtime_controller.py"
+            root = Path(__file__).parent.parent
+            candidates = [
+                root / "dist" / "ExcelController" / "ExcelRealtimeController.exe",
+                root / "ExcelRealtimeController.exe",
+            ]
+            controller_exe = next((p for p in candidates if p.exists()), None)
 
-            if not controller_script.exists():
+            if controller_exe is None:
                 messagebox.showerror(
                     "Lỗi",
-                    f"Không tìm thấy file excel_realtime_controller.py"
+                    "Không tìm thấy ExcelRealtimeController.exe.\n\n"
+                    "Hãy chạy build_csharp.ps1 để tạo bản phát hành."
                 )
                 return
 
-            subprocess.Popen([sys.executable, str(controller_script)])
+            subprocess.Popen([str(controller_exe)])
 
             messagebox.showinfo(
                 "Thông Báo",

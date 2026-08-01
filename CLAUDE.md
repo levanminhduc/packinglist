@@ -20,26 +20,43 @@ pip install -r requirements.txt
 copy .env.example .env
 
 # Run apps
-python excel_realtime_controller.py   # Main GUI
+python excel_realtime_controller.py   # Main GUI (tkinter, dang duoc thay the)
 python excel_viewer.py                # Viewer
 python main.py                        # CLI menu
 
+# Run the C# app (dev)
+dotnet run --project ExcelController.UI    # tu spawn sidecar bang `python -m backend`
+
+# Run the sidecar alone (debug giao thuc RPC)
+python -m backend                     # doc JSON-RPC tren stdin, log ra stderr
+
 # Tests
-pytest tests/                              # All tests
+pytest tests/                              # All Python tests
 pytest tests/ --cov=excel_automation       # With coverage
 pytest tests/test_reader.py -v             # Single test file
-pytest tests/test_size_filter.py -v        # Single test file
+dotnet test ExcelController.sln            # All C# tests
 
 # Build to .exe
 pyinstaller excel_realtime_controller.spec --clean --noconfirm
 # Output: dist/ExcelRealtimeController/ExcelRealtimeController.exe
+
+# Build the C# app + backend together
+.\build_csharp.ps1
+# Output: dist/ExcelController/ExcelRealtimeController.exe
+#         dist/ExcelController/backend/excel_backend.exe
 ```
+
+`EXCELCTL_PYTHON` tro toi interpreter dung cho sidecar khi chay o che do dev.
+Mac dinh: `%LOCALAPPDATA%\miniconda3\python.exe`, neu khong co thi dung `python` tren PATH.
 
 ## Architecture
 
 ```
 excel_automation/   # Core business logic — NO tkinter/UI imports
-ui/                 # All tkinter GUI code
+backend/            # Sidecar JSON-RPC: rpc_server, excel_session, *_service — NO tkinter/UI imports
+ExcelController.Ipc/    # C# transport: framing, RpcClient, PythonSidecar, BackendLocator
+ExcelController.UI/     # C# WinForms: MainForm, Tabs/ (mot tab = mot file), Dialogs/
+ui/                 # All tkinter GUI code (legacy, dang duoc thay the)
 config/             # Settings from .env via python-dotenv
 scripts/            # Standalone automation scripts
 tests/              # pytest + unittest

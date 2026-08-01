@@ -68,3 +68,12 @@ Thumbs.db
 .DS_Store
 
 .claude/settings.local.json
+
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+
+# Runtime cache
+data/cache/
