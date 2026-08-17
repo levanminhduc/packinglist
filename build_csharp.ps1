@@ -1,7 +1,8 @@
 param(
     [string]$Configuration = "Release",
     [string]$Output = "dist/ExcelController",
-    [switch]$SkipBackend
+    [switch]$SkipBackend,
+    [switch]$FrameworkDependent
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,11 +25,15 @@ if (-not (Test-Path "dist/excel_backend/excel_backend.exe")) {
     throw "Khong tim thay dist/excel_backend/excel_backend.exe"
 }
 
-Write-Host "==> Publish ung dung C#" -ForegroundColor Cyan
+$selfContained = if ($FrameworkDependent) { "false" } else { "true" }
+
+if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
+
+Write-Host "==> Publish ung dung C# (self-contained=$selfContained)" -ForegroundColor Cyan
 dotnet publish ExcelController.UI/ExcelController.UI.csproj `
     -c $Configuration `
     -r win-x64 `
-    --self-contained false `
+    --self-contained $selfContained `
     -o $Output `
     --nologo
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish that bai" }
@@ -44,6 +49,11 @@ $backendExe = Join-Path $backendTarget "excel_backend.exe"
 
 if (-not (Test-Path $exe)) { throw "Thieu $exe" }
 if (-not (Test-Path $backendExe)) { throw "Thieu $backendExe" }
+
+if (-not $FrameworkDependent) {
+    $runtimeProbe = Join-Path $Output "System.Windows.Forms.dll"
+    if (-not (Test-Path $runtimeProbe)) { throw "Thieu runtime .NET di kem: $runtimeProbe" }
+}
 
 $leftovers = Get-ChildItem $backendTarget -Recurse -Filter "*tkinter*" -ErrorAction SilentlyContinue
 if ($leftovers.Count -gt 0) { throw "Backend con sot tkinter: $($leftovers.Count) file" }
