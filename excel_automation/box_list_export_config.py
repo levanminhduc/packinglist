@@ -24,7 +24,9 @@ class BoxListExportConfig:
             "po_cell_row": 19,
             "po_cell_column": "A",
             "max_rows_per_column": 45,
-            "header_rows": 2
+            "header_rows": 2,
+            "data_font_size": 16,
+            "min_column_width": 12.0
         }
     }
 
@@ -102,4 +104,10 @@ class BoxListExportConfig:
 
     def get_header_rows(self) -> int:
         return self.config['box_list_export_config'].get('header_rows', 2)
+
+    def get_data_font_size(self) -> int:
+        return self.config['box_list_export_config'].get('data_font_size', 16)
+
+    def get_min_column_width(self) -> float:
+        return float(self.config['box_list_export_config'].get('min_column_width', 12.0))
 

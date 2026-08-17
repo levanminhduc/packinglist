@@ -96,6 +96,9 @@ class BoxListExportResult:
 class BoxListExportManager:
     
     MAX_SIZE_ROW_SCAN = 2000
+    BASE_FONT_SIZE = 11.0
+    COLUMN_WIDTH_PADDING = 2.5
+    BOLD_WIDTH_FACTOR = 1.08
 
     def __init__(
         self,
@@ -480,6 +483,16 @@ class BoxListExportManager:
             logger.error(f"Lỗi khi copy vào clipboard: {e}", exc_info=True)
             return False
 
+    def compute_column_width(self, lines: List[str], font_size: int) -> float:
+        widest = 0.0
+        for line in lines:
+            factor = self.BOLD_WIDTH_FACTOR if line.startswith("SIZE ") else 1.0
+            widest = max(widest, len(line) * factor)
+
+        scale = font_size / self.BASE_FONT_SIZE
+        width = widest * scale + self.COLUMN_WIDTH_PADDING
+        return round(max(width, self.config.get_min_column_width()), 2)
+
     def paste_and_format_to_excel(
         self,
         workbook: CDispatch,
@@ -505,6 +518,7 @@ class BoxListExportManager:
 
             columns = self.split_into_columns(content_lines)
             start_col_num = self._column_letter_to_number(start_column)
+            font_size = self.config.get_data_font_size()
 
             new_sheet.Cells(start_row, start_col_num).Value = header
             new_sheet.Cells(start_row, start_col_num).Font.Bold = True
@@ -523,10 +537,16 @@ class BoxListExportManager:
                         new_sheet.Cells(data_end_row, col_num)
                     ).Value = data_array
 
-                    new_sheet.Range(
+                    data_range = new_sheet.Range(
                         new_sheet.Cells(data_start_row, col_num),
                         new_sheet.Cells(data_end_row, col_num)
-                    ).HorizontalAlignment = -4108
+                    )
+                    data_range.HorizontalAlignment = -4108
+                    data_range.Font.Size = font_size
+
+                    new_sheet.Columns(col_num).ColumnWidth = self.compute_column_width(
+                        column_lines, font_size
+                    )
 
                     bold_rows = []
                     non_bold_rows = []

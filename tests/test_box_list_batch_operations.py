@@ -169,6 +169,54 @@ class TestBatchWritePasteAndFormat(unittest.TestCase):
 
         new_sheet.Range.assert_called()
 
+    def test_paste_sets_font_size_16_for_content(self):
+        from excel_automation.box_list_export_manager import BoxRange
+        new_sheet = self._make_mock_sheet()
+        workbook = self._make_mock_workbook()
+        source_ws = self._make_mock_source_worksheet()
+
+        box_ranges = [
+            BoxRange(sizes=["038"], box_start=1, box_end=5, column_number=7, total_pcs=10),
+        ]
+
+        self.manager.paste_and_format_to_excel(
+            workbook, source_ws, box_ranges, new_sheet, "A", 1, None
+        )
+
+        self.assertEqual(new_sheet.Range.return_value.Font.Size, 16)
+
+    def test_paste_widens_column_for_font_size(self):
+        from excel_automation.box_list_export_manager import BoxRange
+        new_sheet = self._make_mock_sheet()
+        workbook = self._make_mock_workbook()
+        source_ws = self._make_mock_source_worksheet()
+
+        box_ranges = [
+            BoxRange(sizes=["038", "040"], box_start=1, box_end=5, column_number=7, total_pcs=10),
+        ]
+
+        self.manager.paste_and_format_to_excel(
+            workbook, source_ws, box_ranges, new_sheet, "A", 1, None
+        )
+
+        written = new_sheet.Columns.return_value.ColumnWidth
+        self.assertGreaterEqual(written, len("SIZE 38/40") * 16 / 11)
+
+    def test_compute_column_width_scales_with_font_size(self):
+        lines = ["SIZE 38/40", "1", "2"]
+        at_11 = self.manager.compute_column_width(lines, 11)
+        at_16 = self.manager.compute_column_width(lines, 16)
+        self.assertGreater(at_16, at_11)
+
+    def test_compute_column_width_respects_minimum(self):
+        width = self.manager.compute_column_width(["1", "2"], 16)
+        self.assertGreaterEqual(width, self.config.get_min_column_width())
+
+    def test_compute_column_width_fits_longest_line(self):
+        short = self.manager.compute_column_width(["SIZE 38", "1"], 16)
+        long = self.manager.compute_column_width(["SIZE 38/40/42", "1"], 16)
+        self.assertGreater(long, short)
+
 
 class TestExportStepMethods(unittest.TestCase):
 

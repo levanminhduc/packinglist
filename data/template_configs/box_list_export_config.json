@@ -12,7 +12,9 @@
     "po_cell_row": 19,
     "po_cell_column": "A",
     "max_rows_per_column": 45,
-    "header_rows": 2
+    "header_rows": 2,
+    "data_font_size": 16,
+    "min_column_width": 12.0
   }
 }
 
