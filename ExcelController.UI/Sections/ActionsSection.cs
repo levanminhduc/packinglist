@@ -46,29 +46,48 @@ public sealed class ActionsSection : FlowLayoutPanel, ISection
         Padding = new Padding(0, 4, 0, 4);
 
         Add("📄 Import PO từ PDF", async () => await ImportFromPdfAsync(), Color.FromArgb(200, 230, 201));
-        Add("👁 Ẩn dòng ngay", async () => await HideRowsAsync());
-        Add("👁 Hiện tất cả", async () => await ShowAllAsync());
-        Add("📝 Nhập Số Lượng Size", async () => await InputQuantitiesAsync());
-        Add("💾 Ghi vào Excel", async () => await WriteQuantitiesAsync());
-        Add("📦 Xuất Danh Sách Thùng", ExportBoxList);
-        Add("📄 Đọc PDF", ReadPdf);
-        Add("📝 Update PO", async () => await UpdatePoAsync(), Color.FromArgb(255, 236, 179));
-        Add("🎨 Update Color", async () => await UpdateColorAsync(), Color.FromArgb(255, 236, 179));
+        Add("📦 Xuất Danh Sách Thùng", ExportBoxList, Color.FromArgb(187, 222, 251));
+
+        AddHidden("👁 Ẩn dòng ngay", async () => await HideRowsAsync());
+        AddHidden("👁 Hiện tất cả", async () => await ShowAllAsync());
+        AddHidden("📝 Nhập Số Lượng Size", async () => await InputQuantitiesAsync());
+        AddHidden("💾 Ghi vào Excel", async () => await WriteQuantitiesAsync());
+        AddHidden("📄 Đọc PDF", ReadPdf);
+        AddHidden("📝 Update PO", async () => await UpdatePoAsync());
+        AddHidden("🎨 Update Color", async () => await UpdateColorAsync());
     }
 
     private void Add(string text, Action handler, Color? back = null)
+    {
+        var button = CreateButton(text, handler);
+        button.Width = 230;
+        button.Height = 40;
+        button.Font = new Font(button.Font, FontStyle.Bold);
+        button.FlatStyle = FlatStyle.Flat;
+        button.FlatAppearance.BorderColor = Color.FromArgb(189, 189, 189);
+        if (back is Color color) button.BackColor = color;
+        Controls.Add(button);
+    }
+
+    private void AddHidden(string text, Action handler)
+    {
+        var button = CreateButton(text, handler);
+        button.Visible = false;
+        Controls.Add(button);
+    }
+
+    private Button CreateButton(string text, Action handler)
     {
         var button = new Button
         {
             Text = text,
             Width = 190,
             Height = 32,
-            Margin = new Padding(0, 0, 6, 6),
+            Margin = new Padding(0, 0, 8, 6),
         };
-        if (back is Color color) button.BackColor = color;
         button.Click += (_, _) => handler();
         _buttons.Add(button);
-        Controls.Add(button);
+        return button;
     }
 
     public void SetBusy(bool busy)
