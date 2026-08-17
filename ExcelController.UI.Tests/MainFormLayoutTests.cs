@@ -128,6 +128,29 @@ public class MainFormLayoutTests
     }
 
     [Fact]
+    public void NoSectionIsClippedAtTheNarrowestAllowedWidth()
+    {
+        OnStaThread(() =>
+        {
+            using var form = new MainForm();
+            form.Size = form.MinimumSize;
+            form.CreateControl();
+            form.PerformLayout();
+
+            var clipped = Descendants(form)
+                .OfType<SectionBase>()
+                .SelectMany(section => section.Controls.Cast<Control>()
+                    .Where(row => row.PreferredSize.Width > row.Width)
+                    .Select(row => $"{section.GetType().Name} can {row.PreferredSize.Width}px "
+                        + $"nhung chi co {row.Width}px"))
+                .ToList();
+
+            Assert.True(clipped.Count == 0,
+                "khung bi cat o be rong toi thieu: " + string.Join(", ", clipped));
+        });
+    }
+
+    [Fact]
     public void EveryButtonHasRoomForVietnameseMarksBelowTheBaseline()
     {
         WithLaidOutForm(form =>

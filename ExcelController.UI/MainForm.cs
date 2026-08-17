@@ -43,7 +43,7 @@ public sealed class MainForm : Form
     public MainForm()
     {
         Text = "Excel Realtime Controller";
-        MinimumSize = new Size(980, 700);
+        MinimumSize = new Size(760, 640);
         RestoreGeometry();
 
         _statusStrip.Items.Add(_statusLabel);

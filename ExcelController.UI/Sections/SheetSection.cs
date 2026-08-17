@@ -7,7 +7,7 @@ public sealed class SheetSection : SectionBase
     private readonly ComboBox _sheetBox = new()
     {
         DropDownStyle = ComboBoxStyle.DropDownList,
-        Width = 260,
+        Width = 220,
     };
     private readonly Button _reloadButton = new() { Text = "🔄 Reload", Width = 110, Height = 30 };
     private readonly Button _copyButton = new() { Text = "📋 Copy Sheet", Width = 140, Height = 30 };
