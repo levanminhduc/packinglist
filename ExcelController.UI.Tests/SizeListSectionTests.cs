@@ -145,6 +145,92 @@ public class SizeListSectionTests
         });
     }
 
+    private static void WithSection(Action<SizeListSection> assert) =>
+        OnStaThread(() =>
+        {
+            var state = new AppState();
+            var context = new SectionContext(state, new BackendConnection(), new BusyGate(), _ => { });
+
+            using var section = new SizeListSection(context);
+            using var boxInfo = new BoxInfoSection(context);
+            context.Sizes = section;
+            context.BoxSummary = boxInfo;
+
+            section.Size = new Size(900, 300);
+            section.CreateControl();
+
+            assert(section);
+        });
+
+    [Fact]
+    public void ASheetOnlyTicksTheSizesItActuallyHasQuantitiesFor()
+    {
+        WithSection(section =>
+        {
+            section.LoadFromExcel(
+                new[] { "038", "040", "042" },
+                new Dictionary<string, int> { ["038"] = 120, ["042"] = 60 });
+
+            Assert.Equal(new[] { "038", "042" }, section.SelectedSizes());
+            Assert.Equal("120", section.RawQuantities()["038"]);
+            Assert.Equal("", section.RawQuantities()["040"]);
+        });
+    }
+
+    [Fact]
+    public void TicksFromTheOldSheetDoNotFollowYouToTheNextOne()
+    {
+        WithSection(section =>
+        {
+            section.LoadFromExcel(
+                new[] { "038", "040" },
+                new Dictionary<string, int> { ["038"] = 120, ["040"] = 60 });
+
+            section.LoadFromExcel(
+                new[] { "038", "040" },
+                new Dictionary<string, int> { ["038"] = 90 });
+
+            Assert.Equal(new[] { "038" }, section.SelectedSizes());
+        });
+    }
+
+    [Fact]
+    public void QuantitiesFromTheOldSheetDoNotFollowYouToTheNextOne()
+    {
+        WithSection(section =>
+        {
+            section.LoadFromExcel(
+                new[] { "038", "040" },
+                new Dictionary<string, int> { ["038"] = 120, ["040"] = 60 });
+
+            section.LoadFromExcel(
+                new[] { "038", "040" },
+                new Dictionary<string, int> { ["038"] = 90 });
+
+            Assert.Equal("90", section.RawQuantities()["038"]);
+            Assert.Equal("", section.RawQuantities()["040"]);
+        });
+    }
+
+    [Fact]
+    public void ReloadingFromExcelWipesWhatWasTypedByHand()
+    {
+        WithSection(section =>
+        {
+            section.LoadFromExcel(new[] { "038", "040" }, new Dictionary<string, int>());
+
+            var grid = Descendants(section).OfType<TableLayoutPanel>().Single();
+            Descendants(CellFor(grid, "040")).OfType<TextBox>().Single().Text = "77";
+
+            section.LoadFromExcel(
+                new[] { "038", "040" },
+                new Dictionary<string, int> { ["038"] = 90 });
+
+            Assert.Equal("", section.RawQuantities()["040"]);
+            Assert.Equal(new[] { "038" }, section.SelectedSizes());
+        });
+    }
+
     [Fact]
     public void SelectingEverythingTicksEverySize()
     {

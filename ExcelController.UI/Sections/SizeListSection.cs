@@ -38,6 +38,7 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
     };
 
     private readonly System.Windows.Forms.Timer _autoSaveTimer = new() { Interval = AutoSaveDelayMs };
+    private List<string> _renderedSizes = new();
     private int? _itemsPerBox;
     private bool _suppressChangeEvents;
 
@@ -69,7 +70,11 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         _refreshButton.Click += async (_, _) => await RunGuardedAsync(ReloadCoreAsync);
         _autoSaveTimer.Tick += async (_, _) => await AutoSaveAsync();
 
-        State.SizesChanged += (_, _) => BeginInvoke(() => RebuildRows(State.Sizes));
+        State.SizesChanged += (_, _) => BeginInvoke(() =>
+        {
+            if (_renderedSizes.SequenceEqual(State.Sizes)) return;
+            RebuildRows(State.Sizes);
+        });
     }
 
     public override Task OnWorkbookChangedAsync() => ReloadCoreAsync();
@@ -107,10 +112,35 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         OnInputChanged();
     }
 
-    private void RebuildRows(IReadOnlyList<string> sizes)
+    public void LoadFromExcel(IReadOnlyList<string> sizes, IReadOnlyDictionary<string, int> quantities)
     {
-        var checkedSizes = SelectedSizes().ToHashSet();
-        var typed = RawQuantities();
+        RebuildRows(sizes, keepInput: false);
+
+        _suppressChangeEvents = true;
+        try
+        {
+            foreach (var pair in quantities)
+            {
+                if (!_entries.TryGetValue(pair.Key, out var entry)) continue;
+                entry.Text = pair.Value.ToString();
+                _checkBoxes[pair.Key].Checked = true;
+            }
+        }
+        finally
+        {
+            _suppressChangeEvents = false;
+        }
+    }
+
+    private void RebuildRows(IReadOnlyList<string> sizes, bool keepInput = true)
+    {
+        var checkedSizes = keepInput ? SelectedSizes().ToHashSet() : new HashSet<string>();
+        var typed = keepInput
+            ? RawQuantities()
+            : new Dictionary<string, string>();
+
+        _renderedSizes = sizes.ToList();
+        UpdateCountLabel(sizes.Count);
 
         _suppressChangeEvents = true;
         _grid.SuspendLayout();
@@ -159,7 +189,7 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
                 var cell = new FlowLayoutPanel
                 {
                     AutoSize = false,
-                    Width = 140,
+                    Dock = DockStyle.Fill,
                     Height = CellHeight,
                     FlowDirection = FlowDirection.LeftToRight,
                     WrapContents = false,
@@ -186,6 +216,12 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         }
     }
 
+    private void UpdateCountLabel(int count)
+    {
+        _countLabel.Text = count == 0 ? "0 sizes" : $"Tìm thấy {count} sizes";
+        _countLabel.ForeColor = count == 0 ? Color.Red : Color.FromArgb(46, 125, 50);
+    }
+
     private void OnInputChanged()
     {
         if (_suppressChangeEvents) return;
@@ -201,32 +237,11 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         var scanned = await Context.Backend.Client.CallAsync<ScanSizesResult>(
             "size.scan", new { });
         State.SetSizes(scanned.sizes);
-        RebuildRows(scanned.sizes);
-
-        _countLabel.Text = scanned.sizes.Count == 0
-            ? "0 sizes"
-            : $"Tìm thấy {scanned.sizes.Count} sizes";
-        _countLabel.ForeColor = scanned.sizes.Count == 0
-            ? Color.Red
-            : Color.FromArgb(46, 125, 50);
 
         var layout = await Context.Backend.Client.CallAsync<ColumnMapResult>(
             "size.get_column_map", new { available_sizes = scanned.sizes });
 
-        _suppressChangeEvents = true;
-        try
-        {
-            foreach (var pair in layout.quantities)
-            {
-                if (!_entries.TryGetValue(pair.Key, out var entry)) continue;
-                entry.Text = pair.Value.ToString();
-                _checkBoxes[pair.Key].Checked = true;
-            }
-        }
-        finally
-        {
-            _suppressChangeEvents = false;
-        }
+        LoadFromExcel(scanned.sizes, layout.quantities);
 
         _layoutWarning.Visible = !layout.scan_ok;
         _layoutWarning.Text = layout.scan_ok
