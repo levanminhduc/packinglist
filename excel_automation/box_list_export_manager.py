@@ -25,6 +25,7 @@ class BoxRange:
     column_number: int
     total_pcs: Optional[int] = None
     items_per_box: Optional[int] = None
+    size_quantities: Dict[str, int] = field(default_factory=dict)
 
     def is_valid(self) -> bool:
         return self.box_start <= self.box_end and self.box_start > 0
@@ -40,8 +41,18 @@ class BoxRange:
         return self.total_pcs < self.items_per_box
 
     def get_size_label(self, separator: str = "/") -> str:
-        formatted_sizes = [self._format_size(s) for s in self.sizes]
-        label = separator.join(formatted_sizes)
+        if self.is_combined():
+            parts = []
+            for size in self.sizes:
+                formatted = self._format_size(size)
+                quantity = self.size_quantities.get(size)
+                if quantity is None:
+                    parts.append(formatted)
+                else:
+                    parts.append(f"{formatted}:{quantity}PCS")
+            return separator.join(parts)
+
+        label = separator.join(self._format_size(s) for s in self.sizes)
 
         if self.is_partial() and self.total_pcs is not None:
             label = f"{label}/{self.total_pcs}PCS"
@@ -335,7 +346,8 @@ class BoxListExportManager:
                 for box_start, box_end, column_number, quantity in size_ranges:
                     result.append(BoxRange(
                         [size], box_start, box_end, column_number,
-                        total_pcs=quantity, items_per_box=items_per_box
+                        total_pcs=quantity, items_per_box=items_per_box,
+                        size_quantities={size: quantity}
                     ))
             return result
 
@@ -351,17 +363,21 @@ class BoxListExportManager:
 
         result = []
         for (box_start, box_end), size_list in groups.items():
-            sizes_set = set(s for s, _, _ in size_list)
-            sizes = list(sizes_set)
+            size_quantities: Dict[str, int] = {}
+            for size, _, qty in size_list:
+                size_quantities[size] = size_quantities.get(size, 0) + qty
+
+            sizes = list(size_quantities.keys())
             column_number = size_list[0][1]
-            total_pcs = sum(qty for _, _, qty in size_list)
+            total_pcs = sum(size_quantities.values())
 
             if self.config.is_sort_combined_sizes_enabled():
                 sizes.sort(key=get_size_sort_key)
 
             result.append(BoxRange(
                 sizes, box_start, box_end, column_number,
-                total_pcs=total_pcs, items_per_box=items_per_box
+                total_pcs=total_pcs, items_per_box=items_per_box,
+                size_quantities=size_quantities
             ))
 
         result = sorted(result, key=lambda br: (br.is_partial(), br.box_start))
@@ -395,6 +411,26 @@ class BoxListExportManager:
             logger.warning(f"Không thể đọc PO number: {e}")
             return ""
 
+    def get_color_code(self, worksheet: CDispatch) -> str:
+        try:
+            color_row = self.config.get_color_cell_row()
+            color_col = self.config.get_color_cell_column()
+            col_num = self._column_letter_to_number(color_col)
+
+            cell_value = worksheet.Cells(color_row, col_num).Value
+            if cell_value is None:
+                return ""
+
+            value_str = str(cell_value).strip()
+            if value_str.startswith("'"):
+                value_str = value_str[1:]
+            if value_str.endswith('.0'):
+                value_str = value_str[:-2]
+            return value_str
+        except Exception as e:
+            logger.warning(f"Không thể đọc mã màu: {e}")
+            return ""
+
     def generate_header(
         self,
         workbook: CDispatch,
@@ -403,7 +439,10 @@ class BoxListExportManager:
     ) -> str:
         filename = self.get_filename(workbook)
         po_number = self.get_po_number(worksheet)
+        color_code = self.get_color_code(worksheet)
         header = f"{filename}_PO:{po_number}"
+        if color_code:
+            header = f"{header}_COLOR:{color_code}"
         if items_per_box is not None:
             header = f"{header} / {items_per_box} PCS"
         return header

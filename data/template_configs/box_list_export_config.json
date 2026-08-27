@@ -11,10 +11,11 @@
     "sort_combined_sizes": true,
     "po_cell_row": 19,
     "po_cell_column": "A",
+    "color_cell_row": 19,
+    "color_cell_column": "E",
     "max_rows_per_column": 45,
     "header_rows": 2,
     "data_font_size": 16,
     "min_column_width": 12.0
   }
 }
-

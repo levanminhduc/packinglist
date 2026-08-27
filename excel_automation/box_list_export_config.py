@@ -23,6 +23,8 @@ class BoxListExportConfig:
             "sort_combined_sizes": True,
             "po_cell_row": 19,
             "po_cell_column": "A",
+            "color_cell_row": 19,
+            "color_cell_column": "E",
             "max_rows_per_column": 45,
             "header_rows": 2,
             "data_font_size": 16,
@@ -98,6 +100,12 @@ class BoxListExportConfig:
 
     def get_po_cell_column(self) -> str:
         return self.config['box_list_export_config'].get('po_cell_column', 'A')
+
+    def get_color_cell_row(self) -> int:
+        return self.config['box_list_export_config'].get('color_cell_row', 19)
+
+    def get_color_cell_column(self) -> str:
+        return self.config['box_list_export_config'].get('color_cell_column', 'E')
 
     def get_max_rows_per_column(self) -> int:
         return self.config['box_list_export_config'].get('max_rows_per_column', 120)
