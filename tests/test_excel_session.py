@@ -46,6 +46,8 @@ class FakeComManager:
         self.detached = None
         self.cleared_sheets = []
         self.formatted_sheets = []
+        self.ensured_columns = []
+        self.columns_to_insert = 0
 
     def open_excel_file(self, file_path):
         self.excel_app = FakeExcelApp()
@@ -79,6 +81,10 @@ class FakeComManager:
     def insert_missing_size_rows(self, sizes):
         self.insert_calls.append(list(sizes))
         return [(size, 19 + index) for index, size in enumerate(sizes)]
+
+    def ensure_box_columns(self, required_columns):
+        self.ensured_columns.append(required_columns)
+        return self.columns_to_insert
 
     def copy_sheet(self, sheet_name=None):
         source = sheet_name or self.current_sheet
@@ -1232,6 +1238,25 @@ class TestImportOntoAClearedSheet(unittest.TestCase):
         modes = [call[0] for call in self.display_manager.calls]
         self.assertIn("plain", modes)
         self.assertNotIn("allocated", modes)
+
+    def test_asks_the_sheet_for_the_columns_the_split_needs(self):
+        self._import()
+
+        self.assertEqual(self.manager.ensured_columns, [4])
+
+    def test_reports_the_columns_the_sheet_actually_added(self):
+        self.manager.columns_to_insert = 2
+
+        result = self._import()
+
+        self.assertEqual(result["inserted_columns"], 2)
+
+    def test_asks_for_no_columns_when_there_is_no_carton_split(self):
+        self.manager.worksheet = FakeQuantitySheet({})
+
+        self._import()
+
+        self.assertEqual(self.manager.ensured_columns, [])
 
 
 class TestPdfTextCommands(unittest.TestCase):

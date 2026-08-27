@@ -3,6 +3,7 @@ from win32com.client import CDispatch
 import logging
 
 from excel_automation.size_filter_config import SizeFilterConfig
+from excel_automation.box_column_planner import plan_box_columns
 from excel_automation.carton_allocation_calculator import AllocationResult
 from excel_automation.utils import get_size_sort_key, normalize_size_value, find_last_data_row
 
@@ -397,51 +398,7 @@ class SizeQuantityDisplayManager:
             end_row
         )
 
-        sorted_sizes = sorted(selected_sizes, key=get_size_sort_key)
-
-        column_assignments: List[Dict] = []
-        current_box = 1
-        current_column = 7
-
-        for size in sorted_sizes:
-            if size not in allocation_result.allocations:
-                continue
-
-            alloc = allocation_result.allocations[size]
-            if alloc.full_boxes > 0:
-                box_start = current_box
-                box_end = current_box + alloc.full_boxes - 1
-
-                column_assignments.append({
-                    'type': 'full',
-                    'size': size,
-                    'column': current_column,
-                    'quantity': alloc.full_qty,
-                    'box_start': box_start,
-                    'box_end': box_end
-                })
-
-                current_box = box_end + 1
-                current_column += 1
-
-        for i, carton in enumerate(allocation_result.combined_cartons):
-            box_start = current_box
-            box_end = current_box
-
-            for size in carton.sizes:
-                if size in size_row_mapping:
-                    column_assignments.append({
-                        'type': 'combined',
-                        'size': size,
-                        'column': current_column,
-                        'quantity': carton.quantities[size],
-                        'box_start': box_start,
-                        'box_end': box_end,
-                        'carton_index': i
-                    })
-
-            current_box += 1
-            current_column += 1
+        column_assignments = plan_box_columns(allocation_result, selected_sizes)
 
         written_count = 0
         columns_used = 0
@@ -455,7 +412,7 @@ class SizeQuantityDisplayManager:
             start_formula_cols: Dict[int, bool] = {}
             end_formula_cols: Dict[int, bool] = {}
             if column_assignments:
-                max_assigned_col = max(a['column'] for a in column_assignments)
+                max_assigned_col = max(a.column for a in column_assignments)
                 start_formula_cols = self._read_formula_columns(
                     worksheet, box_start_row, 7, max_assigned_col
                 )
@@ -464,11 +421,11 @@ class SizeQuantityDisplayManager:
                 )
 
             for assignment in column_assignments:
-                size = assignment['size']
-                column_number = assignment['column']
-                quantity = assignment['quantity']
-                box_start = assignment['box_start']
-                box_end = assignment['box_end']
+                size = assignment.size
+                column_number = assignment.column
+                quantity = assignment.quantity
+                box_start = assignment.box_start
+                box_end = assignment.box_end
 
                 if size not in size_row_mapping:
                     logger.warning(f"Size {size} khong tim thay trong mapping")

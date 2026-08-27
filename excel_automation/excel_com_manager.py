@@ -15,6 +15,11 @@ from excel_automation.utils import (
 
 logger = logging.getLogger(__name__)
 
+XL_TO_RIGHT = -4161
+BOX_START_ROW = 15
+BOX_END_ROW = 16
+BOX_CHAIN_PATTERN = re.compile(r'^=\$?[A-Z]{1,2}\$?16\+1$', re.IGNORECASE)
+
 
 class ExcelCOMManager:
     
@@ -572,6 +577,84 @@ class ExcelCOMManager:
         except Exception as e:
             logger.error(f"Lỗi khi đổi tên sheet: {e}")
             raise RuntimeError(f"Không thể đổi tên sheet: {str(e)}")
+
+    def ensure_box_columns(self, required_columns: int, start_row: Optional[int] = None,
+                           end_row: Optional[int] = None, start_col: int = 7) -> int:
+        if self.worksheet is None:
+            raise RuntimeError("Chưa chọn worksheet nào")
+
+        protected_col = self._detect_protected_column(start_col)
+        if protected_col is None:
+            logger.warning("Không nhận ra cột 'Tot QTY', bỏ qua việc chèn cột thùng")
+            return 0
+
+        available = protected_col - start_col
+        missing = required_columns - available
+        if missing <= 0:
+            return 0
+
+        template_col = protected_col - 1
+        if template_col < start_col:
+            raise RuntimeError(
+                "Sheet không có cột thùng nào trước cột 'Tot QTY' để làm mẫu chèn"
+            )
+
+        start_row = start_row or self.config.get_start_row()
+        end_row = end_row or self.detect_end_row()
+        chain_is_formula = self._box_start_chain_is_formula(start_col, protected_col)
+
+        try:
+            if self.excel_app:
+                self.excel_app.ScreenUpdating = False
+                self.excel_app.Calculation = -4135  # xlCalculationManual
+
+            template_letter = self._number_to_column_letter(template_col)
+
+            for _ in range(missing):
+                self.worksheet.Columns(template_letter).Copy()
+                self.worksheet.Columns(template_letter).Insert(XL_TO_RIGHT)
+                if self.excel_app:
+                    self.excel_app.CutCopyMode = False
+
+            last_letter = self._number_to_column_letter(template_col + missing - 1)
+            self.worksheet.Range(
+                f"{template_letter}{start_row}:{last_letter}{end_row}"
+            ).ClearContents()
+
+            if chain_is_formula:
+                self._rebuild_box_start_chain(start_col, protected_col + missing)
+            else:
+                logger.warning(
+                    f"Dòng {BOX_START_ROW} không phải chuỗi công thức số thùng, giữ nguyên"
+                )
+
+            logger.info(
+                f"Đã chèn {missing} cột thùng trước cột 'Tot QTY' "
+                f"(cần {required_columns}, sheet có {available})"
+            )
+            return missing
+
+        except Exception as e:
+            logger.error(f"Lỗi khi chèn cột thùng: {e}")
+            raise RuntimeError(f"Không thể chèn cột thùng: {str(e)}")
+        finally:
+            if self.excel_app:
+                self.excel_app.Calculation = -4105  # xlCalculationAutomatic
+                self.excel_app.ScreenUpdating = True
+
+    def _box_start_chain_is_formula(self, start_col: int, protected_col: int) -> bool:
+        for col in range(start_col + 1, protected_col):
+            formula = self.worksheet.Cells(BOX_START_ROW, col).Formula
+            if not isinstance(formula, str) or not BOX_CHAIN_PATTERN.match(formula.strip()):
+                return False
+        return True
+
+    def _rebuild_box_start_chain(self, start_col: int, protected_col: int) -> None:
+        for col in range(start_col + 1, protected_col):
+            previous_letter = self._number_to_column_letter(col - 1)
+            self.worksheet.Cells(BOX_START_ROW, col).Formula = (
+                f"={previous_letter}{BOX_END_ROW}+1"
+            )
 
     def _detect_protected_column(self, start_col: int = 7, max_col: int = 52) -> Optional[int]:
         if self.worksheet is None:

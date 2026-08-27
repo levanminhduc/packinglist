@@ -42,6 +42,7 @@ class PdfImportSession:
         self.selected_sizes: List[str] = []
         self.written_count = 0
         self.hidden_count = 0
+        self.inserted_columns = 0
         self.items_per_box: Optional[int] = None
 
     def run(
@@ -92,6 +93,7 @@ class PdfImportSession:
                         for size in self.selected_sizes
                     }
                 )
+                self.inserted_columns = self.ops.ensure_box_columns(self.selected_sizes)
 
             if start_from <= 7:
                 step = 7
@@ -119,6 +121,10 @@ class PdfImportSession:
                 f"{', '.join(size for size, _ in self.inserted_rows)}\n"
             )
 
+        columns_note = ""
+        if self.inserted_columns:
+            columns_note = f"Đã chèn {self.inserted_columns} cột thùng mới\n"
+
         logger.info(
             "Import PDF thành công: PO=%s, Color=%s, %s sizes",
             self.po, self.color, len(self.size_quantities),
@@ -128,6 +134,7 @@ class PdfImportSession:
             "written_count": self.written_count,
             "hidden_count": self.hidden_count,
             "inserted": [[size, row] for size, row in self.inserted_rows],
+            "inserted_columns": self.inserted_columns,
             "status": (
                 f"Import thành công: PO={self.po}, Color={self.color}, "
                 f"{len(self.size_quantities)} sizes"
@@ -139,6 +146,7 @@ class PdfImportSession:
                 f"Sizes: {len(self.size_quantities)}\n"
                 f"Total Qty: {sum(self.size_quantities.values()):,}\n"
                 f"{inserted_note}"
+                f"{columns_note}"
                 f"Đã ghi {self.written_count} cells vào Excel\n"
                 f"Đã ẩn {self.hidden_count} dòng"
             ),

@@ -22,6 +22,8 @@ class FakeSheetOps:
         self.inserted = []
         self.allocated_quantities = None
         self.items_per_box = 12
+        self.ensured_sizes = None
+        self.columns_to_insert = 0
 
     def _maybe_fail(self, step):
         if self.fail_at == step:
@@ -53,6 +55,11 @@ class FakeSheetOps:
         self._maybe_fail(6)
         self.allocated_quantities = dict(size_quantities)
         return self.items_per_box
+
+    def ensure_box_columns(self, selected_sizes):
+        self.calls.append("ensure")
+        self.ensured_sizes = list(selected_sizes)
+        return self.columns_to_insert
 
     def write_quantities(self, size_quantities, available_sizes):
         self.calls.append("write")
@@ -102,7 +109,8 @@ class TestHappyPath(unittest.TestCase):
 
     def test_runs_the_write_steps_in_order(self):
         self.assertEqual(
-            self.ops.calls, ["scan", "po", "color", "allocate", "write", "hide"]
+            self.ops.calls,
+            ["scan", "po", "color", "allocate", "ensure", "write", "hide"]
         )
 
     def test_reports_progress_from_the_scan_step_onwards(self):
@@ -188,6 +196,45 @@ class TestMissingSizes(unittest.TestCase):
         self.assertEqual(result["written_count"], 2)
 
 
+class TestBoxColumnsBeforeWriting(unittest.TestCase):
+
+    def test_makes_room_for_box_columns_after_the_split_and_before_the_write(self):
+        session, ops = build_session()
+
+        session.run()
+
+        self.assertLess(ops.calls.index("allocate"), ops.calls.index("ensure"))
+        self.assertLess(ops.calls.index("ensure"), ops.calls.index("write"))
+
+    def test_makes_room_for_exactly_the_sizes_it_will_write(self):
+        ops = FakeSheetOps(current_sizes=["038"])
+        session, _ = build_session(
+            ops, size_quantities={"038": 45, "044": 20, "046": 10}
+        )
+
+        session.run()
+
+        self.assertEqual(ops.ensured_sizes, ["038", "044", "046"])
+
+    def test_reports_how_many_box_columns_it_added(self):
+        ops = FakeSheetOps()
+        ops.columns_to_insert = 2
+        session, _ = build_session(ops)
+
+        result = session.run()
+
+        self.assertEqual(result["inserted_columns"], 2)
+        self.assertIn("Đã chèn 2 cột thùng mới\n", result["message"])
+
+    def test_says_nothing_about_columns_when_none_were_added(self):
+        session, _ = build_session()
+
+        result = session.run()
+
+        self.assertEqual(result["inserted_columns"], 0)
+        self.assertNotIn("cột thùng", result["message"])
+
+
 class TestCartonSplitBeforeWriting(unittest.TestCase):
 
     def test_works_out_the_carton_split_before_it_writes(self):
@@ -252,7 +299,7 @@ class TestFailureAndResume(unittest.TestCase):
         ops.calls.clear()
         session.run(start_from=5)
 
-        self.assertEqual(ops.calls, ["color", "allocate", "write", "hide"])
+        self.assertEqual(ops.calls, ["color", "allocate", "ensure", "write", "hide"])
 
     def test_resuming_still_reports_what_the_first_pass_inserted(self):
         ops = FakeSheetOps(current_sizes=["038"], fail_at=4)

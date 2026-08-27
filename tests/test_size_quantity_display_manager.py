@@ -251,5 +251,84 @@ class TestGetCurrentQuantitiesColumnMap(unittest.TestCase):
         self.assertEqual(result, {"044": 11, "046": 22})
 
 
+class TestWriteAllocatedQuantities(unittest.TestCase):
+
+    SIZES = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]
+    QUANTITIES = {"XS": 10, "S": 100, "M": 340, "L": 380, "XL": 200, "XXL": 80, "XXXL": 40}
+
+    def _worksheet(self):
+        cells = {}
+        for offset, size in enumerate(self.SIZES):
+            cells[(19 + offset, 1)] = "po"
+            cells[(19 + offset, 6)] = size
+        return RecordingWorksheet(cells)
+
+    def _write(self, worksheet):
+        from excel_automation.carton_allocation_calculator import CartonAllocationCalculator
+
+        allocation = CartonAllocationCalculator(20).get_full_result(self.QUANTITIES)
+        return make_manager().write_allocated_quantities_to_excel(
+            make_excel_app(), worksheet, allocation, self.SIZES, "F",
+            start_row=19, end_row=25
+        )
+
+    def test_moi_size_co_thung_nguyen_duoc_mot_cot_theo_thu_tu_size(self):
+        worksheet = self._worksheet()
+
+        self._write(worksheet)
+
+        self.assertEqual(
+            {key: value for key, value in worksheet.writes.items() if key[0] >= 19},
+            {
+                (20, 7): 100,
+                (21, 8): 340,
+                (22, 9): 380,
+                (23, 10): 200,
+                (24, 11): 80,
+                (25, 12): 40,
+                (19, 13): 10,
+            }
+        )
+
+    def test_ghi_dai_thung_lien_tuc_vao_dong_15_va_16(self):
+        worksheet = self._worksheet()
+
+        self._write(worksheet)
+
+        self.assertEqual(
+            {key: value for key, value in worksheet.writes.items() if key[0] in (15, 16)},
+            {
+                (15, 7): 1, (16, 7): 5,
+                (15, 8): 6, (16, 8): 22,
+                (15, 9): 23, (16, 9): 41,
+                (15, 10): 42, (16, 10): 51,
+                (15, 11): 52, (16, 11): 55,
+                (15, 12): 56, (16, 12): 57,
+                (15, 13): 58, (16, 13): 58,
+            }
+        )
+
+    def test_bao_lai_so_o_va_so_cot_da_ghi(self):
+        worksheet = self._worksheet()
+
+        written_count, columns_used = self._write(worksheet)
+
+        self.assertEqual((written_count, columns_used), (7, 7))
+
+    def test_size_khong_co_dong_tren_sheet_thi_khong_ghi(self):
+        cells = {}
+        for offset, size in enumerate(["S", "M"]):
+            cells[(19 + offset, 1)] = "po"
+            cells[(19 + offset, 6)] = size
+        worksheet = RecordingWorksheet(cells)
+
+        self._write(worksheet)
+
+        self.assertEqual(
+            {key: value for key, value in worksheet.writes.items() if key[0] >= 19},
+            {(19, 7): 100, (20, 8): 340}
+        )
+
+
 if __name__ == '__main__':
     unittest.main()

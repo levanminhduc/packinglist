@@ -8,6 +8,7 @@ from backend.box_service import BoxExportSession
 from backend.pdf_service import FIRST_WRITE_STEP, PdfImportSession
 from backend.rpc_server import RpcError
 from backend.size_service import load_size_layout
+from excel_automation.box_column_planner import count_box_columns, plan_box_columns
 from excel_automation.box_list_export_config import BoxListExportConfig
 from excel_automation.box_list_export_manager import BoxListExportManager
 from excel_automation.carton_allocation_calculator import CartonAllocationCalculator
@@ -66,6 +67,18 @@ class _SessionSheetOps:
             else None
         )
         return items_per_box
+
+    def ensure_box_columns(self, selected_sizes: List[str]) -> int:
+        session = self._session
+        if not session.allocation_result:
+            return 0
+
+        assignments = plan_box_columns(session.allocation_result, selected_sizes)
+        required = count_box_columns(assignments)
+        if required <= 0:
+            return 0
+
+        return session.manager.ensure_box_columns(required)
 
     def write_quantities(
         self, size_quantities: Dict[str, int], available_sizes: List[str]

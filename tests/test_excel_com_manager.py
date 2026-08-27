@@ -252,6 +252,153 @@ class TestDetectProtectedColumn(unittest.TestCase):
         self.assertIsNone(result)
 
 
+class SpyCell:
+
+    def __init__(self, sheet, row, column):
+        self._sheet = sheet
+        self._key = (row, column)
+
+    @property
+    def Formula(self):
+        return self._sheet.formulas.get(self._key, "")
+
+    @Formula.setter
+    def Formula(self, value):
+        self._sheet.formulas[self._key] = value
+        self._sheet.written_formulas[self._key] = value
+
+
+class SpyColumn:
+
+    def __init__(self, sheet, letter):
+        self._sheet = sheet
+        self._letter = letter
+
+    def Copy(self):
+        self._sheet.copied.append(self._letter)
+
+    def Insert(self, shift):
+        self._sheet.inserted.append((self._letter, shift))
+
+
+class SpyRange:
+
+    def __init__(self, sheet, reference):
+        self._sheet = sheet
+        self._reference = reference
+
+    def ClearContents(self):
+        self._sheet.cleared.append(self._reference)
+
+
+class SpyWorksheet:
+
+    def __init__(self, formulas=None):
+        self.formulas = dict(formulas or {})
+        self.written_formulas = {}
+        self.copied = []
+        self.inserted = []
+        self.cleared = []
+
+    def Cells(self, row, column):
+        return SpyCell(self, row, column)
+
+    def Columns(self, letter):
+        return SpyColumn(self, letter)
+
+    def Range(self, reference):
+        return SpyRange(self, reference)
+
+
+def box_chain_formulas(first_box_col=7, last_box_col=12, row=15):
+    formulas = {(row, first_box_col): 1}
+    for col in range(first_box_col + 1, last_box_col + 1):
+        previous = ExcelCOMManager._number_to_column_letter(None, col - 1)
+        formulas[(row, col)] = f"={previous}16+1"
+    return formulas
+
+
+class TestEnsureBoxColumns(unittest.TestCase):
+
+    def setUp(self):
+        with patch.object(ExcelCOMManager, '__init__', lambda self, *a, **kw: None):
+            self.manager = ExcelCOMManager()
+            self.manager.config = MagicMock()
+            self.manager.config.get_start_row.return_value = 19
+            self.manager.excel_app = MagicMock()
+            self.manager.worksheet = SpyWorksheet(box_chain_formulas())
+
+    def ensure(self, required, protected=13, **kwargs):
+        with patch.object(self.manager, '_detect_protected_column', return_value=protected):
+            return self.manager.ensure_box_columns(
+                required, start_row=19, end_row=25, **kwargs
+            )
+
+    def test_du_cot_thi_khong_dung_toi_sheet(self):
+        inserted = self.ensure(required=6)
+
+        self.assertEqual(inserted, 0)
+        self.assertEqual(self.manager.worksheet.inserted, [])
+        self.assertEqual(self.manager.worksheet.written_formulas, {})
+
+    def test_thieu_mot_cot_thi_chen_tai_cot_thung_cuoi(self):
+        inserted = self.ensure(required=7)
+
+        self.assertEqual(inserted, 1)
+        self.assertEqual(self.manager.worksheet.copied, ["L"])
+        self.assertEqual(self.manager.worksheet.inserted, [("L", -4161)])
+
+    def test_thieu_nhieu_cot_thi_chen_du_so_luong(self):
+        inserted = self.ensure(required=9)
+
+        self.assertEqual(inserted, 3)
+        self.assertEqual(self.manager.worksheet.copied, ["L", "L", "L"])
+        self.assertEqual(
+            self.manager.worksheet.inserted,
+            [("L", -4161), ("L", -4161), ("L", -4161)]
+        )
+
+    def test_xoa_du_lieu_cu_o_cac_cot_vua_chen(self):
+        self.ensure(required=9)
+
+        self.assertEqual(self.manager.worksheet.cleared, ["L19:N25"])
+
+    def test_va_lai_chuoi_so_thung_o_dong_15(self):
+        self.ensure(required=7)
+
+        self.assertEqual(self.manager.worksheet.written_formulas, {
+            (15, 8): "=G16+1",
+            (15, 9): "=H16+1",
+            (15, 10): "=I16+1",
+            (15, 11): "=J16+1",
+            (15, 12): "=K16+1",
+            (15, 13): "=L16+1",
+        })
+
+    def test_dong_15_khong_phai_chuoi_cong_thuc_thi_khong_dung_toi(self):
+        self.manager.worksheet.formulas[(15, 11)] = 42
+
+        self.ensure(required=7)
+
+        self.assertEqual(self.manager.worksheet.written_formulas, {})
+        self.assertEqual(len(self.manager.worksheet.inserted), 1)
+
+    def test_khong_nhan_ra_cot_tot_qty_thi_khong_chen_gi(self):
+        inserted = self.ensure(required=9, protected=None)
+
+        self.assertEqual(inserted, 0)
+        self.assertEqual(self.manager.worksheet.inserted, [])
+
+    def test_khong_co_cot_thung_de_lam_mau_thi_bao_loi(self):
+        with self.assertRaises(RuntimeError):
+            self.ensure(required=3, protected=7)
+
+    def test_chua_chon_worksheet_thi_bao_loi(self):
+        self.manager.worksheet = None
+        with self.assertRaises(RuntimeError):
+            self.manager.ensure_box_columns(7)
+
+
 class FakeSheet:
 
     def __init__(self, name, visible=-1):
