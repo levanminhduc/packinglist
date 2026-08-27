@@ -199,6 +199,11 @@ public sealed class MainForm : Form
         try
         {
             var result = await _backend.Client.CallAsync<PollResult>("session.poll", new { });
+            if (result.workbook_alive == false)
+            {
+                ForgetTheClosedWorkbook();
+                return;
+            }
             if (result.sheet_names is not null) _state.SetSheetNames(result.sheet_names);
             if (result.sizes is not null) _state.SetSizes(result.sizes);
         }
@@ -208,9 +213,20 @@ public sealed class MainForm : Form
             _state.Connected = false;
             SetStatus("Mất kết nối tiến trình xử lý Excel");
         }
+        catch (RpcException error) when (
+            error.Code is "NO_WORKBOOK" or "WORKBOOK_GONE" or "EXCEL_GONE")
+        {
+            ForgetTheClosedWorkbook();
+        }
         catch (RpcException)
         {
         }
+    }
+
+    private void ForgetTheClosedWorkbook()
+    {
+        _state.Clear();
+        SetStatus("Excel đã đóng file - Vui lòng mở lại file");
     }
 
     private void RestoreGeometry()

@@ -30,6 +30,13 @@ class FakeExcelApp:
         return "16.0"
 
 
+class DeadWorkbook:
+
+    @property
+    def Name(self):
+        raise OSError("Workbook đã bị đóng")
+
+
 class FakeComManager:
 
     def __init__(self, config=None):
@@ -121,6 +128,17 @@ class FakeComManager:
         self.worksheet = None
         self.excel_app = None
 
+    def _is_workbook_alive(self):
+        if self.workbook is None:
+            return False
+        try:
+            _ = self.workbook.Name
+            return True
+        except Exception:
+            self.workbook = None
+            self.worksheet = None
+            return False
+
     def _is_excel_alive(self):
         if self.excel_app is None:
             return False
@@ -170,6 +188,20 @@ class TestNoWorkbook(unittest.TestCase):
             session.get_sheet_names({})
 
         self.assertEqual(caught.exception.code, "NO_WORKBOOK")
+
+
+    def test_asks_for_a_file_when_only_the_workbook_died_but_excel_lives(self):
+        session, manager = open_session()
+        manager.workbook = DeadWorkbook()
+
+        with self.assertRaises(RpcError) as ctx:
+            session.get_sheet_names({})
+
+        self.assertEqual(ctx.exception.code, "WORKBOOK_GONE")
+        self.assertEqual(
+            ctx.exception.message,
+            "File Excel đã bị đóng. Vui lòng mở lại file."
+        )
 
 
 class TestDetach(unittest.TestCase):
@@ -1434,13 +1466,27 @@ class TestHeaderAndPoll(unittest.TestCase):
         self.assertIsNone(result["sizes"])
         self.assertEqual(result["sheet_names"], ["GOC", "9013501"])
 
-    def test_poll_still_asks_for_a_file_first(self):
+    def test_poll_says_the_workbook_is_alive_while_it_is_open(self):
+        result = self.session.poll({})
+
+        self.assertTrue(result["workbook_alive"])
+
+    def test_poll_reports_the_missing_workbook_instead_of_failing(self):
         session = ExcelSession(manager_factory=lambda config: FakeComManager())
 
-        with self.assertRaises(RpcError) as caught:
-            session.poll({})
+        result = session.poll({})
 
-        self.assertEqual(caught.exception.code, "NO_WORKBOOK")
+        self.assertFalse(result["workbook_alive"])
+        self.assertEqual(result["error_code"], "NO_WORKBOOK")
+        self.assertIsNone(result["sheet_names"])
+
+    def test_poll_reports_a_workbook_closed_inside_excel_instead_of_failing(self):
+        self.manager.workbook = DeadWorkbook()
+
+        result = self.session.poll({})
+
+        self.assertFalse(result["workbook_alive"])
+        self.assertEqual(result["error_code"], "WORKBOOK_GONE")
 
 
 class TestColumnMapCommand(unittest.TestCase):

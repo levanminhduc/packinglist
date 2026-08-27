@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 NO_WORKBOOK_MESSAGE = "Vui lòng mở file Excel trước!"
 EXCEL_GONE_MESSAGE = "Excel đã bị đóng hoặc không còn phản hồi. Vui lòng mở lại file."
+WORKBOOK_GONE_MESSAGE = "File Excel đã bị đóng. Vui lòng mở lại file."
 
 
 def _default_export_manager(config: Any) -> Any:
@@ -140,6 +141,8 @@ class ExcelSession:
         if not self._manager._is_excel_alive():
             self._manager = None
             raise RpcError("EXCEL_GONE", EXCEL_GONE_MESSAGE)
+        if not self._manager._is_workbook_alive():
+            raise RpcError("WORKBOOK_GONE", WORKBOOK_GONE_MESSAGE)
         return self._manager
 
     @property
@@ -589,8 +592,24 @@ class ExcelSession:
         return info
 
     def poll(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        manager = self.manager
-        result: Dict[str, Any] = {"sizes": None, "sheet_names": None}
+        try:
+            manager = self.manager
+        except RpcError as error:
+            logger.info("Poll: không còn workbook để đọc (%s)", error.code)
+            return {
+                "workbook_alive": False,
+                "error_code": error.code,
+                "sizes": None,
+                "sheet_names": None,
+                "current_sheet": None,
+            }
+
+        result: Dict[str, Any] = {
+            "workbook_alive": True,
+            "error_code": None,
+            "sizes": None,
+            "sheet_names": None,
+        }
         try:
             result["sizes"] = manager.scan_sizes()
         except Exception as error:

@@ -49,7 +49,6 @@ public class BackendContractTests : IAsyncLifetime
     [Theory]
     [InlineData("session.get_sheet_names")]
     [InlineData("session.reload_sheets")]
-    [InlineData("session.poll")]
     [InlineData("session.get_header_info")]
     [InlineData("size.scan")]
     [InlineData("size.show_all")]
@@ -63,6 +62,16 @@ public class BackendContractTests : IAsyncLifetime
 
         Assert.Equal("NO_WORKBOOK", error.Code);
         Assert.Equal("Vui lòng mở file Excel trước!", error.Message);
+    }
+
+    [Fact]
+    public async Task PollReportsTheMissingWorkbookInsteadOfFailing()
+    {
+        var result = await _client.CallAsync<PollResult>("session.poll", new { });
+
+        Assert.False(result.workbook_alive);
+        Assert.Equal("NO_WORKBOOK", result.error_code);
+        Assert.Null(result.sheet_names);
     }
 
     private sealed record ConfigResult(SizeFilterSection size_filter);

@@ -33,7 +33,9 @@ public sealed record HeaderInfo(
 public sealed record PollResult(
     List<string>? sizes,
     List<string>? sheet_names,
-    string? current_sheet);
+    string? current_sheet,
+    bool? workbook_alive,
+    string? error_code);
 
 public sealed record ScanSizesResult(List<string> sizes, int end_row);
 
