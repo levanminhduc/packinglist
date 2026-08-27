@@ -252,5 +252,65 @@ class TestDetectProtectedColumn(unittest.TestCase):
         self.assertIsNone(result)
 
 
+class FakeSheet:
+
+    def __init__(self, name, visible=-1):
+        self.Name = name
+        self._visible = visible
+
+    @property
+    def Visible(self):
+        if isinstance(self._visible, Exception):
+            raise self._visible
+        return self._visible
+
+
+class FakeSheets:
+
+    def __init__(self, sheets):
+        self._sheets = sheets
+
+    def __iter__(self):
+        return iter(self._sheets)
+
+    @property
+    def Count(self):
+        return len(self._sheets)
+
+
+class FakeWorkbook:
+
+    def __init__(self, sheets):
+        self.Name = "6012.xlsx"
+        self.Sheets = FakeSheets(sheets)
+
+
+class TestGetSheetNames(unittest.TestCase):
+
+    def _manager(self, sheets):
+        with patch.object(ExcelCOMManager, '__init__', lambda self, *a, **kw: None):
+            manager = ExcelCOMManager()
+        manager.workbook = FakeWorkbook(sheets)
+        return manager
+
+    def test_lists_only_the_sheets_excel_shows_as_tabs(self):
+        manager = self._manager([
+            FakeSheet("GỐC"),
+            FakeSheet("Kho", visible=0),
+            FakeSheet("211"),
+            FakeSheet("_meta", visible=2),
+        ])
+
+        self.assertEqual(manager.get_sheet_names(), ["GỐC", "211"])
+
+    def test_keeps_a_sheet_whose_visibility_cannot_be_read(self):
+        manager = self._manager([
+            FakeSheet("GỐC"),
+            FakeSheet("211", visible=OSError("không đọc được")),
+        ])
+
+        self.assertEqual(manager.get_sheet_names(), ["GỐC", "211"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -129,6 +129,9 @@ class ExcelCOMManager:
         try:
             sheet_names = []
             for sheet in self.workbook.Sheets:
+                if self._is_sheet_hidden(sheet):
+                    logger.debug(f"Bỏ qua sheet ẩn: {sheet.Name}")
+                    continue
                 sheet_names.append(sheet.Name)
 
             logger.debug(f"Lấy được {len(sheet_names)} sheets")
@@ -138,6 +141,13 @@ class ExcelCOMManager:
             logger.error(f"Lỗi khi lấy danh sách sheets: {e}")
             raise RuntimeError(f"Không thể lấy danh sách sheets: {str(e)}")
     
+    @staticmethod
+    def _is_sheet_hidden(sheet: CDispatch) -> bool:
+        try:
+            return int(sheet.Visible) in (0, 2)
+        except Exception:
+            return False
+
     def get_sheet_count(self) -> int:
         if self.workbook is None:
             raise RuntimeError("Chưa mở workbook nào")
@@ -495,6 +505,29 @@ class ExcelCOMManager:
                 self.excel_app.Calculation = -4105  # xlCalculationAutomatic
                 self.excel_app.ScreenUpdating = True
 
+    def _last_visible_sheet(self) -> CDispatch:
+        last_visible = None
+        for sheet in self.workbook.Sheets:
+            if not self._is_sheet_hidden(sheet):
+                last_visible = sheet
+        if last_visible is None:
+            return self.workbook.Sheets(self.workbook.Sheets.Count)
+        return last_visible
+
+    def _find_copied_sheet_name(self, existing_names: set) -> str:
+        try:
+            active_name = self.workbook.ActiveSheet.Name
+            if active_name not in existing_names:
+                return active_name
+        except Exception:
+            pass
+
+        for sheet in self.workbook.Sheets:
+            if sheet.Name not in existing_names:
+                return sheet.Name
+
+        raise RuntimeError("Không tìm thấy sheet vừa được copy")
+
     def copy_sheet(self, sheet_name: Optional[str] = None) -> str:
         if self.workbook is None:
             raise RuntimeError("Chưa mở workbook nào")
@@ -504,11 +537,11 @@ class ExcelCOMManager:
 
         try:
             source_sheet = self.workbook.Sheets(sheet_name) if sheet_name else self.worksheet
-            last_sheet = self.workbook.Sheets(self.workbook.Sheets.Count)
-            source_sheet.Copy(None, last_sheet)
+            existing_names = {sheet.Name for sheet in self.workbook.Sheets}
+            anchor_sheet = self._last_visible_sheet()
+            source_sheet.Copy(None, anchor_sheet)
 
-            new_sheet = self.workbook.Sheets(self.workbook.Sheets.Count)
-            new_name = new_sheet.Name
+            new_name = self._find_copied_sheet_name(existing_names)
 
             logger.info(f"Đã copy sheet '{source_sheet.Name}' → '{new_name}' (cuối workbook)")
             return new_name
