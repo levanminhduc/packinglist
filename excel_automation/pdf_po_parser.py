@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 _PARSE_CACHE_FILE = "data/cache/pdf_parse_cache.json"
 _PARSE_CACHE_MAX_ENTRIES = 20
+_PARSE_CACHE_VERSION = 2
 _memory_cache: Dict[str, "PDFPOData"] = {}
 
 
@@ -30,7 +31,7 @@ class PDFPOData:
 
 def _build_cache_key(path: Path) -> str:
     stat = path.stat()
-    return f"{path.resolve()}|{stat.st_mtime_ns}|{stat.st_size}"
+    return f"v{_PARSE_CACHE_VERSION}|{path.resolve()}|{stat.st_mtime_ns}|{stat.st_size}"
 
 
 def _load_disk_cache() -> Dict[str, dict]:
@@ -139,7 +140,7 @@ class PDFPOParser:
             line = line.strip()
 
             qty_match = re.match(
-                r'^0{2,}\d+\s+\d{11,}\s+.*?\s+(\d+)\s+[\d.]+\s+[\d,.\s]+\w{3}$',
+                r'^0{2,}\d+\s+\d{11,}\s+.*\s+(\d+)\s+\d[\d.]*\s+[\d,.\s]+\w{3}$',
                 line
             )
             if qty_match:

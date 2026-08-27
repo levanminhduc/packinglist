@@ -119,6 +119,15 @@ class TestSizeQuantityExtraction:
         result = PDFPOParser._extract_size_quantities(text)
         assert result == {"036": 220}
 
+    def test_extract_qty_when_extra_column_before_qty(self):
+        text = (
+            "000040          60510404050                AW Stretch Bib & Bra       1"
+            "                 110     23.734              2610.74    USD\n"
+            "Size: 50"
+        )
+        result = PDFPOParser._extract_size_quantities(text)
+        assert result == {"050": 110}
+
 
 from pathlib import Path as PDFPath
 
