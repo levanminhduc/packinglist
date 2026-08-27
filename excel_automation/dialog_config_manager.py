@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 import logging
 
@@ -49,7 +50,8 @@ class DialogConfigManager:
                 "width": 400,
                 "height": 200
             }
-        }
+        },
+        "last_dirs": {}
     }
 
     def __init__(self, config_file: str = "data/template_configs/dialog_config.json"):
@@ -147,6 +149,32 @@ class DialogConfigManager:
         except Exception as e:
             logger.error(f"Lỗi khi đọc geometry cửa sổ chính: {e}")
             return 700, 600, None, None
+
+    def get_last_dir(self, kind: str) -> Optional[str]:
+        try:
+            path = self.config.get('last_dirs', {}).get(kind)
+            if not path:
+                return None
+            if not Path(path).is_dir():
+                return None
+            return path
+        except Exception as e:
+            logger.error(f"Lỗi khi đọc thư mục gần nhất {kind}: {e}")
+            return None
+
+    def save_last_dir(self, kind: str, directory: str) -> None:
+        try:
+            if not directory or not Path(directory).is_dir():
+                return
+
+            if 'last_dirs' not in self.config:
+                self.config['last_dirs'] = {}
+
+            self.config['last_dirs'][kind] = directory
+            self._save_config()
+            logger.info(f"Đã lưu thư mục gần nhất {kind}: {directory}")
+        except Exception as e:
+            logger.error(f"Lỗi khi lưu thư mục gần nhất {kind}: {e}")
 
     def save_main_window_geometry(self, width: int, height: int, x: int, y: int) -> None:
         try:

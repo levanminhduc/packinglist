@@ -1,3 +1,4 @@
+using ExcelController.UI.Dialogs;
 using ExcelController.UI.Dto;
 
 namespace ExcelController.UI.Sections;
@@ -50,7 +51,12 @@ public sealed class FileSection : SectionBase
             Title = "Chọn file Excel",
             Filter = "Excel Files (*.xlsx;*.xlsm;*.xls)|*.xlsx;*.xlsm;*.xls|Tất cả (*.*)|*.*",
         };
+        await FilePickerMemory.ApplyLastDirAsync(
+            dialog, Context.Backend.Client, FilePickerMemory.Excel);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        await FilePickerMemory.RememberAsync(
+            dialog.FileName, Context.Backend.Client, FilePickerMemory.Excel);
 
         using var lease = Gate.TryEnter();
         if (lease is null) return;

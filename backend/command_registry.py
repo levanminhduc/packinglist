@@ -55,6 +55,8 @@ COMMANDS: Dict[str, str] = {
     "config.set": "set_config",
     "config.get_dialog_geometry": "get_dialog_geometry",
     "config.save_dialog_geometry": "save_dialog_geometry",
+    "config.get_last_dir": "get_last_dir",
+    "config.save_last_dir": "save_last_dir",
 }
 
 PROGRESS_METHODS = frozenset({"box.export", "pdf.apply_import", "pdf.extract_text"})

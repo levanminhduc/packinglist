@@ -64,7 +64,7 @@ public sealed class PdfReaderDialog : Form
         };
         buttons.Controls.Add(_closeButton);
 
-        _chooseButton.Click += (_, _) => ChoosePdf();
+        _chooseButton.Click += async (_, _) => await ChoosePdfAsync();
         _readButton.Click += async (_, _) => await ReadAsync();
         _copyButton.Click += (_, _) => CopyAll();
 
@@ -83,14 +83,17 @@ public sealed class PdfReaderDialog : Form
 
     private sealed record OcrStatus(bool available, string? message);
 
-    private void ChoosePdf()
+    private async Task ChoosePdfAsync()
     {
         using var dialog = new OpenFileDialog
         {
             Title = "Chọn file PDF",
             Filter = "PDF Files (*.pdf)|*.pdf|Tất cả (*.*)|*.*",
         };
+        await FilePickerMemory.ApplyLastDirAsync(dialog, _client, FilePickerMemory.Pdf);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+        await FilePickerMemory.RememberAsync(dialog.FileName, _client, FilePickerMemory.Pdf);
 
         _pdfPath = dialog.FileName;
         _pathBox.Text = _pdfPath;

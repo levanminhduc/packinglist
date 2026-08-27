@@ -320,9 +320,14 @@ public sealed class ActionsSection : FlowLayoutPanel, ISection
             Filter = "PDF Files (*.pdf)|*.pdf|Tất cả (*.*)|*.*",
         })
         {
+            await FilePickerMemory.ApplyLastDirAsync(
+                picker, _context.Backend.Client, FilePickerMemory.Pdf);
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             path = picker.FileName;
         }
+
+        await FilePickerMemory.RememberAsync(
+            path, _context.Backend.Client, FilePickerMemory.Pdf);
 
         PdfParseResult? parsed = null;
         await RunGuardedAsync(async () =>

@@ -539,6 +539,14 @@ class ExcelSession:
             )
         return {"saved": True}
 
+    def get_last_dir(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        return {"path": self._dialog_config.get_last_dir(params["kind"])}
+
+    def save_last_dir(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        with self.domain_errors():
+            self._dialog_config.save_last_dir(params["kind"], params["path"])
+        return {"saved": True}
+
     def get_config(self, params: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "size_filter": {
