@@ -20,7 +20,7 @@ Result: IN_PROGRESS
 | S5 | Tách tầng transport sidecar | implementer (sonnet) | DONE | 2 mới, 14 sửa | pytest 519 passed; dotnet 94 passed; 45 lệnh; so dòng cũ/mới: dời nguyên văn | rpc_server.py 299 → 199 dòng |
 | S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | DONE | 9 mới, 3 sửa | pytest 519 passed; dotnet 94 passed; test_excel_session.py không đổi; 45 lệnh đều resolve | excel_session.py 650 → 21 dòng; file lớn nhất trong session/ 152 dòng |
 | S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | DONE | 11 | pytest 519, AC7 rg = 1, dotnet 94 | 2 delegate giữ lại ở ExcelCOMManager vì test gọi trực tiếp |
-| S8 | Dọn tài liệu và dữ liệu khách | implementer (sonnet) | PENDING | | | |
+| S8 | Dọn tài liệu và dữ liệu khách | orchestrator | DONE | 14 | git ls-files xlsx/pdf chỉ còn fixtures; AC1 đúng | việc cơ học, orchestrator tự làm thay implementer |
 | S9 | CLAUDE.md + Update brain | orchestrator | PENDING | | | |
 
 ## Step log
@@ -73,6 +73,13 @@ Result: IN_PROGRESS
 - Check: pytest 519 passed; `rg "ord\(char\) - ord\('A'\)"` = 1 dòng (sheet_utils.py:200); 6 hằng số chỉ định nghĩa ở template_layout.py; `git diff --stat -- python/tests` rỗng; dotnet 30 + 64 passed
 - Notes: 6 bản chữ→số giống hệt nhau (upper, không strip, rỗng → 0, không raise); 3 bản số→chữ trùng kết quả với n = 1..16384, 0, -1. ExcelCOMManager giữ `_column_letter_to_number` / `_number_to_column_letter` dạng delegate một dòng vì test_excel_com_manager gọi trực tiếp.
 
+### S8 — orchestrator — DONE
+- Xóa: DEMO_SCRIPT.md, EXCEL_VIEWER_VALIDATION_GUIDE.md, IMPLEMENTATION_SUMMARY.md, QUICK_START_VALIDATION.md, VALIDATION_INTEGRATION_SUMMARY.md, docs/SIZE_FILTER_GUIDE.md, docs/VALIDATION_ENGINE.md, .superpowers/ (đã đọc: cả 7 file chỉ mô tả viewer, validation engine, SizeFilterManager, scripts — đều đã xóa ở S2)
+- Bỏ track (giữ file trên đĩa): 0009013439.pdf, Book1.xlsx, Book2.xlsx, PURCHASE ORDER_999189_0009013501-1_2026-04-08.pdf
+- Sửa: .gitignore (+ `/*.xlsx`, `/*.xls`, `/*.pdf`)
+- Check: `git ls-files '*.xlsx' '*.pdf'` = python/tests/fixtures/6012.xlsx, Test.pdf; mục gốc được track: .agents .augment .brain .env.example .gitignore .mcp.json CLAUDE.md README.md build_csharp.ps1 csharp data docs kehoachpackinglist.md logs python
+- Notes: dọn thêm thư mục rác không track (ui/__pycache__, __pycache__ gốc, legend_images rỗng).
+
 ## Verification
 <!-- ví dụ: | 1 | test ✅ lint ❌ (2) | FAIL | 3 |   — ghi "skipped: small fix" ở cột Verifier nếu bỏ qua theo chính sách -->
 | Round | Runner (haiku) | Verifier (opus) | Blockers |
@@ -98,6 +105,8 @@ Result: IN_PROGRESS
 - LEARNED (S5): file .py trong working tree là CRLF (autocrlf=true); script Python chạy qua heredoc bash biến chuỗi `\r\n` thành xuống dòng thật — sửa file chứa escape bằng Edit, không bằng heredoc.
 
 - NOTICED (S7): box_list_export_manager.py (~683) còn literal 7 và 38 làm mặc định scan_col_start / scan_col_end, chưa dùng hằng số template_layout.
+
+- NOTICED (S8): README.md (giữ theo Q2) vẫn mô tả main.py, scripts/ và cấu trúc cũ (dòng 54-146).
 
 ## Retro notes
 <!-- /go ghi nhanh nguyên nhân dự đoán cho mỗi lần leo thang, blocker, PLAN_ISSUE; /retro dùng để rút bài học.

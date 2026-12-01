@@ -73,3 +73,8 @@ TestResults/
 
 # Runtime cache
 data/cache/
+
+# Du lieu khach o goc repo
+/*.xlsx
+/*.xls
+/*.pdf
