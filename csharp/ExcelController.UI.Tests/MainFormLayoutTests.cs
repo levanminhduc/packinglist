@@ -166,4 +166,35 @@ public class MainFormLayoutTests
                 "nut qua thap, dau nang se bi cat: " + string.Join(", ", tooShort));
         });
     }
+
+    [Fact]
+    public void EveryButtonIsFullyVisibleInsideItsSection()
+    {
+        WithLaidOutForm(form =>
+        {
+            var clipped = Descendants(form)
+                .OfType<Button>()
+                .Where(button => !IsFullyVisible(button, form))
+                .Select(button => $"{button.Text} {button.Bounds}")
+                .ToList();
+
+            Assert.True(
+                clipped.Count == 0,
+                "nut bi che hoac bi cat: " + string.Join(", ", clipped));
+        });
+    }
+
+    private static bool IsFullyVisible(Control control, Control root)
+    {
+        if (control.Width <= 0 || control.Height <= 0) return false;
+
+        var area = control.Bounds;
+        for (var parent = control.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (!parent.ClientRectangle.Contains(area)) return false;
+            if (ReferenceEquals(parent, root)) break;
+            area.Offset(parent.Left, parent.Top);
+        }
+        return true;
+    }
 }

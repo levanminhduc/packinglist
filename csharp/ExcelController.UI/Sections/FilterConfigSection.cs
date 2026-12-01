@@ -28,10 +28,12 @@ public sealed class FilterConfigSection : SectionBase
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         row.Controls.Add(_infoLabel, 0, 0);
         row.Controls.Add(_settingsButton, 1, 0);
         _settingsButton.Anchor = AnchorStyles.Right;

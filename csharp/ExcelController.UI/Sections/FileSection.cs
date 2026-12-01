@@ -29,10 +29,12 @@ public sealed class FileSection : SectionBase
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         row.Controls.Add(_openButton, 0, 0);
         row.Controls.Add(_fileLabel, 1, 0);
         Controls.Add(row);

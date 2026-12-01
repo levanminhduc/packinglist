@@ -46,6 +46,8 @@
 - [ui] `session.rename_sheet` đổi `State.CurrentSheet` nhưng không gọi `SheetChanged` (vẫn là sheet đó): đừng dùng tên sheet để nhận biết ngữ cảnh đã đổi — csharp/ExcelController.UI/Sections/SheetSection.cs:192 · F-013 verifier vòng 2 · 2026-12-01
 - [edit] `csharp/ExcelController.UI/Dto/SessionDto.cs` là LF, các file UI khác CRLF; Write/Edit nhiều dòng làm rơi CR → chuẩn hóa lại bằng sed (bỏ CR cuối dòng rồi thêm lại). `sed -i` với mẫu kết thúc `\r$` không khớp trong Git Bash — F-013 S3, S5 · 2026-12-01
 
+- [ui] Section dùng `UseAutoHeight()` thì panel con cũng phải `AutoSize` và RowStyle `AutoSize`; TableLayoutPanel `Dock=Fill` với hàng `Percent 100` co về cao 0 và nút biến mất (FileSection, FilterConfigSection sau F-013). `MainFormLayoutTests.EveryButtonIsFullyVisibleInsideItsSection` canh việc này — csharp/ExcelController.UI/Sections/FileSection.cs:27 · sửa nhanh sau F-013 · 2026-12-01
+
 ## Khác
 - [env] `python3` trong Git Bash trỏ tới stub WindowsApps và treo; luôn gọi `"$LOCALAPPDATA/miniconda3/python.exe"` — F-012 S1 · 2026-12-01
 - [edit] File trong working tree là CRLF (autocrlf=true); script Python chạy qua heredoc bash làm hỏng chuỗi escape (`\r\n`, `\b`) — sửa file chứa escape bằng Edit hoặc script ghi ra file, không bằng heredoc — F-012 S5, S9 · 2026-12-01
