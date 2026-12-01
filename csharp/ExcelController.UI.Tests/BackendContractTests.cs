@@ -46,15 +46,81 @@ public class BackendContractTests : IAsyncLifetime
         await _sidecar.DisposeAsync();
     }
 
+    private static readonly string[] UiCommands =
+    {
+        "session.open_file", "session.switch_sheet", "session.reload_sheets",
+        "session.copy_sheet", "session.rename_sheet", "session.prepare_copied_sheet",
+        "session.poll", "session.get_header_info",
+        "size.scan", "size.get_column_map", "size.detect_duplicates",
+        "size.delete_duplicate_rows",
+        "quantity.read_items_per_box", "quantity.allocate", "quantity.auto_save",
+        "box.export",
+        "pdf.parse", "pdf.apply_import",
+        "config.get", "config.set", "config.get_last_dir", "config.save_last_dir",
+    };
+
+    private static readonly string[] KeptForTheLiveTests = { "session.close", "session.detach" };
+
+    private static PythonRegistry ReadPythonRegistry()
+    {
+        const string script =
+            "import json, sys; sys.path.insert(0, sys.argv[1]); " +
+            "from backend.command_registry import COMMANDS, LONG_RUNNING_METHODS; " +
+            "print(json.dumps({'commands': list(COMMANDS), 'long': sorted(LONG_RUNNING_METHODS)}))";
+
+        var start = new System.Diagnostics.ProcessStartInfo(PythonPath())
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add(script);
+        start.ArgumentList.Add(Path.Combine(ProjectRoot(), "python"));
+
+        using var process = System.Diagnostics.Process.Start(start)
+            ?? throw new InvalidOperationException("Không chạy được Python");
+        var output = process.StandardOutput.ReadToEnd();
+        var errors = process.StandardError.ReadToEnd();
+        if (!process.WaitForExit(30000) || process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"Không đọc được danh sách lệnh của backend: {errors}");
+        }
+
+        return System.Text.Json.JsonSerializer.Deserialize<PythonRegistry>(output)
+            ?? throw new InvalidOperationException("Danh sách lệnh của backend rỗng");
+    }
+
+    private sealed record PythonRegistry(
+        [property: System.Text.Json.Serialization.JsonPropertyName("commands")] string[] Commands,
+        [property: System.Text.Json.Serialization.JsonPropertyName("long")] string[] Long);
+
+    [Fact]
+    public void TheUiCallsExactlyTheCommandsThePythonSideRegisters()
+    {
+        var registered = ReadPythonRegistry().Commands
+            .Except(KeptForTheLiveTests)
+            .OrderBy(name => name, StringComparer.Ordinal);
+
+        Assert.Equal(registered, UiCommands.OrderBy(name => name, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void TheUiTimeoutExemptionsMatchThePythonLongRunningMethods()
+    {
+        var python = ReadPythonRegistry().Long.OrderBy(name => name, StringComparer.Ordinal);
+
+        Assert.Equal(
+            python,
+            BackendConnection.LongRunningMethods.OrderBy(name => name, StringComparer.Ordinal));
+    }
+
     [Theory]
-    [InlineData("session.get_sheet_names")]
     [InlineData("session.reload_sheets")]
     [InlineData("session.get_header_info")]
     [InlineData("size.scan")]
-    [InlineData("size.show_all")]
     [InlineData("quantity.read_items_per_box")]
-    [InlineData("po.get_current")]
-    [InlineData("color.get_current")]
     public async Task EveryWorkbookCommandAsksForAFileFirst(string method)
     {
         var error = await Assert.ThrowsAsync<RpcException>(
@@ -85,10 +151,10 @@ public class BackendContractTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ComputeSummaryFillsEveryFieldTheQuantityTabReads()
+    public async Task AllocateFillsEveryFieldTheQuantityTabReads()
     {
         var summary = await _client.CallAsync<BoxSummaryResult>(
-            "quantity.compute_summary",
+            "quantity.allocate",
             new
             {
                 raw_quantities = new Dictionary<string, string> { ["038"] = "45", ["040"] = "35" },
@@ -119,18 +185,7 @@ public class BackendContractTests : IAsyncLifetime
     [Fact]
     public async Task EveryCommandTheTabsCallIsRegistered()
     {
-        var methods = new[]
-        {
-            "session.open_file", "session.switch_sheet", "session.copy_sheet",
-            "session.rename_sheet", "session.prepare_copied_sheet",
-            "size.get_column_map", "size.detect_duplicates",
-            "size.delete_duplicate_rows",
-            "quantity.auto_save", "quantity.allocate",
-            "box.export",
-            "pdf.parse", "pdf.apply_import",
-        };
-
-        foreach (var method in methods)
+        foreach (var method in UiCommands)
         {
             try
             {

@@ -5,21 +5,6 @@ from backend.errors import RpcError
 
 class ConfigCommands:
 
-    def get_dialog_geometry(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        width, height, x, y = self._dialog_config.get_dialog_geometry(params["dialog_name"])
-        return {"width": width, "height": height, "x": x, "y": y}
-
-    def save_dialog_geometry(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        with self.domain_errors():
-            self._dialog_config.save_dialog_geometry(
-                params["dialog_name"],
-                int(params["width"]),
-                int(params["height"]),
-                int(params["x"]),
-                int(params["y"]),
-            )
-        return {"saved": True}
-
     def get_last_dir(self, params: Dict[str, Any]) -> Dict[str, Any]:
         return {"path": self._dialog_config.get_last_dir(params["kind"])}
 
@@ -43,17 +28,13 @@ class ConfigCommands:
         if section != "size_filter":
             raise RpcError("UNKNOWN_CONFIG", f"Không có nhóm cấu hình '{section}'")
 
-        setters = {
-            "column": self.config.set_column,
-            "start_row": self.config.set_start_row,
-            "end_row": self.config.set_end_row,
-            "sheet_name": self.config.set_sheet_name,
-        }
+        merged = dict(self.get_config({})["size_filter"])
+        for key, value in params["values"].items():
+            if key not in merged:
+                raise RpcError("UNKNOWN_CONFIG", f"Không có mục cấu hình '{key}'")
+            merged[key] = value
 
         with self.domain_errors():
-            for key, value in params["values"].items():
-                if key not in setters:
-                    raise RpcError("UNKNOWN_CONFIG", f"Không có mục cấu hình '{key}'")
-                setters[key](value)
+            self.config.update_config(**merged)
 
         return self.get_config({})

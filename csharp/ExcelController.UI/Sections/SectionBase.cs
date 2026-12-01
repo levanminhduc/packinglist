@@ -4,6 +4,8 @@ public abstract class SectionBase : GroupBox, ISection
 {
     private const string BusyMessage = "Đang xử lý, vui lòng thử lại sau giây lát";
 
+    private static readonly TimeSpan GateWait = TimeSpan.FromSeconds(15);
+
     protected SectionBase(SectionContext context, string title)
     {
         Context = context;
@@ -36,6 +38,25 @@ public abstract class SectionBase : GroupBox, ISection
         }
 
         await UiError.GuardAsync(this, work);
+    }
+
+    protected async Task<bool> RunGuardedWaitAsync(string stepName, Func<Task> work)
+    {
+        using var lease = await Gate.WaitEnterAsync(GateWait);
+        if (lease is null)
+        {
+            UiMessage.Warn(this,
+                $"Ứng dụng đang bận nên chưa thực hiện được bước: {stepName}. Vui lòng thử lại sau.");
+            return false;
+        }
+
+        var completed = false;
+        await UiError.GuardAsync(this, async () =>
+        {
+            await work();
+            completed = true;
+        });
+        return completed;
     }
 
     protected void RunGuarded(Action work)

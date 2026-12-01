@@ -20,7 +20,8 @@ public sealed record CopySheetResult(
 public sealed record PrepareCopiedSheetResult(
     string? current_sheet,
     int cleared_count,
-    List<string> sheet_names);
+    List<string> sheet_names,
+    string? warning = null);
 
 public sealed record HeaderInfo(
     string file_path,

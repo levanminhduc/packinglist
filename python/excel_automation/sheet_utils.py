@@ -2,10 +2,55 @@
 Module chứa các hàm tiện ích chung.
 """
 
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 import logging
 
 logger = logging.getLogger(__name__)
+
+XL_TO_LEFT = -4159
+
+
+def column_values(raw: Any) -> list:
+    if raw is None:
+        return []
+    if not isinstance(raw, tuple):
+        return [raw]
+    return [row[0] if isinstance(row, tuple) else row for row in raw]
+
+
+def row_values(raw: Any) -> tuple:
+    if raw is None:
+        return ()
+    if not isinstance(raw, tuple):
+        return (raw,)
+    if raw and isinstance(raw[0], tuple):
+        return raw[0]
+    return raw
+
+
+def block_values(raw: Any) -> tuple:
+    if raw is None:
+        return ()
+    if not isinstance(raw, tuple):
+        return ((raw,),)
+    return tuple(row if isinstance(row, tuple) else (row,) for row in raw)
+
+
+def find_last_header_column(worksheet: Any, rows: Any) -> int:
+    last_column = 0
+    for row in rows:
+        try:
+            column = int(
+                worksheet.Cells(row, worksheet.Columns.Count).End(XL_TO_LEFT).Column
+            )
+        except Exception as error:
+            logger.warning("Không dò được cột cuối ở dòng %s: %s", row, error)
+            continue
+        last_column = max(last_column, column)
+
+    if last_column <= 1:
+        raise RuntimeError("Không dò được cột cuối trên các dòng header")
+    return last_column
 
 
 def find_last_data_row(worksheet, col_num: int, start_row: int = 19, max_scan: int = 10000,
@@ -43,12 +88,8 @@ def find_last_data_row(worksheet, col_num: int, start_row: int = 19, max_scan: i
             first_empty = row
             break
 
-        if not isinstance(raw, tuple):
-            raw = ((raw,),)
-
         empty_offset = None
-        for offset, row_tuple in enumerate(raw):
-            cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
+        for offset, cell_value in enumerate(column_values(raw)):
             if cell_value is None or str(cell_value).strip() == "":
                 empty_offset = offset
                 break

@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Tuple
 import logging
 
-from excel_automation.sheet_utils import normalize_size_value
+from excel_automation.sheet_utils import block_values, column_values, normalize_size_value, row_values
 
 logger = logging.getLogger(__name__)
 
@@ -87,12 +87,7 @@ def _read_row(worksheet, row: int, start_col: int, end_col: int) -> Tuple[tuple,
         logger.warning(f"Không đọc được dòng {row}: {e}")
         return (), False
 
-    if raw is None:
-        return (), True
-    if not isinstance(raw, tuple):
-        return (raw,), True
-    first = raw[0]
-    return (first if isinstance(first, tuple) else raw), True
+    return row_values(raw), True
 
 
 def scan_box_columns_with_status(
@@ -174,12 +169,9 @@ def scan_size_columns_with_status(
 
     if raw_sizes is None:
         return {}, True
-    if not isinstance(raw_sizes, tuple):
-        raw_sizes = ((raw_sizes,),)
 
     size_to_row: Dict[str, int] = {}
-    for row_offset, row_tuple in enumerate(raw_sizes):
-        cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
+    for row_offset, cell_value in enumerate(column_values(raw_sizes)):
         if cell_value is None or str(cell_value).strip() == "":
             continue
         size_str = normalize_size_value(cell_value)
@@ -204,8 +196,7 @@ def scan_size_columns_with_status(
 
     if block is None:
         return {}, True
-    if not isinstance(block, tuple):
-        block = ((block,),)
+    block = block_values(block)
 
     sorted_columns = sorted(box_columns)
     layouts: Dict[str, SizeLayout] = {}
@@ -216,8 +207,6 @@ def scan_size_columns_with_status(
             continue
 
         row_data = block[row_offset]
-        if not isinstance(row_data, tuple):
-            row_data = (row_data,)
 
         layout = SizeLayout(size=size, row=row)
 

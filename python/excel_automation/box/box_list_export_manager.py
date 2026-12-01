@@ -6,7 +6,6 @@ import logging
 import math
 
 from excel_automation.box.box_column_scanner import build_box_columns
-from excel_automation.com.com_state import bulk_mode
 from excel_automation.box.box_list_export_config import BoxListExportConfig
 from excel_automation.config.size_filter_config import SizeFilterConfig
 from excel_automation.sheet_utils import (
@@ -15,11 +14,18 @@ from excel_automation.sheet_utils import (
     get_size_sort_key,
     normalize_size_value,
     find_last_data_row,
+    find_last_header_column,
+    column_values,
+    row_values,
+    block_values,
 )
+from excel_automation.template_layout import DEFAULT_SCAN_END_COLUMN
 
 logger = logging.getLogger(__name__)
 
-XL_TO_LEFT = -4159
+SHEET_NAME_MAX_LENGTH = 31
+SHEET_NAME_FORBIDDEN_CHARACTERS = ":\\/?*[]"
+DEFAULT_BOX_SHEET_NAME = "Box List"
 
 
 @dataclass
@@ -126,22 +132,6 @@ class BoxListExportManager:
         self.last_diagnostics: Dict[str, Any] = {}
         self._logged_column_probe = False
 
-    def _detect_last_column(self, worksheet: CDispatch, rows: List[int]) -> int:
-        last_column = 0
-        for row in rows:
-            try:
-                column = int(
-                    worksheet.Cells(row, worksheet.Columns.Count).End(XL_TO_LEFT).Column
-                )
-            except Exception as e:
-                logger.warning(f"Không dò được cột cuối ở dòng {row}: {e}")
-                continue
-            last_column = max(last_column, column)
-
-        if last_column <= 1:
-            raise RuntimeError("Không dò được cột cuối trên các dòng header")
-        return last_column
-
     def _log_column_probe(self, worksheet: CDispatch, detected_column: int) -> None:
         if self._logged_column_probe:
             return
@@ -202,15 +192,17 @@ class BoxListExportManager:
         read_errors: List[str] = []
 
         try:
-            max_column = self._detect_last_column(
+            max_column = find_last_header_column(
                 worksheet, [box_start_row, box_end_row, carton_count_row]
             )
-            scan_end_column = max(39, max_column + 1)
+            scan_end_column = max(DEFAULT_SCAN_END_COLUMN + 1, max_column + 1)
             self._log_column_probe(worksheet, max_column)
         except Exception as e:
             read_errors.append(f"Cột cuối: {e}")
-            logger.warning(f"Không dò được cột cuối, dùng mặc định 39 cột: {e}")
-            scan_end_column = 39
+            logger.warning(
+                f"Không dò được cột cuối, dùng mặc định {DEFAULT_SCAN_END_COLUMN + 1} cột: {e}"
+            )
+            scan_end_column = DEFAULT_SCAN_END_COLUMN + 1
 
         try:
             range_str = f"{size_column}{size_data_start_row}:{size_column}{size_data_end_row}"
@@ -221,15 +213,11 @@ class BoxListExportManager:
             raw_size_values = None
 
         size_to_row: Dict[str, int] = {}
-        if raw_size_values is not None:
-            if not isinstance(raw_size_values, tuple):
-                raw_size_values = ((raw_size_values,),)
-            for row_offset, row_tuple in enumerate(raw_size_values):
-                cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
-                if cell_value is not None and str(cell_value).strip() != "":
-                    size_str = normalize_size_value(cell_value)
-                    if size_str:
-                        size_to_row[size_str] = size_data_start_row + row_offset
+        for row_offset, cell_value in enumerate(column_values(raw_size_values)):
+            if cell_value is not None and str(cell_value).strip() != "":
+                size_str = normalize_size_value(cell_value)
+                if size_str:
+                    size_to_row[size_str] = size_data_start_row + row_offset
 
         start_col = size_column_number + 1
         end_col = max(scan_end_column - 1, start_col)
@@ -264,16 +252,9 @@ class BoxListExportManager:
             logger.warning(f"Không đọc được dòng số carton {carton_count_row}: {e}")
             carton_count_values_raw = None
 
-        if box_start_values_raw is not None and not isinstance(box_start_values_raw, tuple):
-            box_start_values_raw = ((box_start_values_raw,),)
-        if box_end_values_raw is not None and not isinstance(box_end_values_raw, tuple):
-            box_end_values_raw = ((box_end_values_raw,),)
-        if carton_count_values_raw is not None and not isinstance(carton_count_values_raw, tuple):
-            carton_count_values_raw = ((carton_count_values_raw,),)
-
-        box_start_values = box_start_values_raw[0] if box_start_values_raw else ()
-        box_end_values = box_end_values_raw[0] if box_end_values_raw else ()
-        carton_count_values = carton_count_values_raw[0] if carton_count_values_raw else ()
+        box_start_values = row_values(box_start_values_raw)
+        box_end_values = row_values(box_end_values_raw)
+        carton_count_values = row_values(carton_count_values_raw)
 
         column_box_info = build_box_columns(
             start_col, end_col, box_start_values, box_end_values, carton_count_values
@@ -306,10 +287,7 @@ class BoxListExportManager:
                 box_ranges[size] = []
                 continue
 
-            if size_row_values_raw is not None and not isinstance(size_row_values_raw, tuple):
-                size_row_values_raw = ((size_row_values_raw,),)
-
-            size_row_values = size_row_values_raw[0] if size_row_values_raw else ()
+            size_row_values = row_values(size_row_values_raw)
 
             size_box_ranges: List[Tuple[int, int, int, int]] = []
             has_quantity = False
@@ -497,16 +475,41 @@ class BoxListExportManager:
 
         return f"{filename}_{po_suffix}"
 
-    def create_new_sheet(self, workbook: CDispatch, worksheet: CDispatch) -> CDispatch:
-        try:
-            sheet_name = self.generate_sheet_name(workbook, worksheet)
+    @staticmethod
+    def _sanitize_sheet_name(name: str) -> str:
+        cleaned = "".join(
+            char for char in name if char not in SHEET_NAME_FORBIDDEN_CHARACTERS
+        )
+        return cleaned.strip().strip("'")[:SHEET_NAME_MAX_LENGTH].strip().strip("'")
 
+    def _unique_sheet_name(self, name: str, existing_names: List[str]) -> str:
+        base = self._sanitize_sheet_name(name) or DEFAULT_BOX_SHEET_NAME
+        taken = {existing.lower() for existing in existing_names}
+        if base.lower() not in taken:
+            return base
+
+        counter = 1
+        while True:
+            suffix = f"_{counter}"
+            cut = self._sanitize_sheet_name(base[:SHEET_NAME_MAX_LENGTH - len(suffix)])
+            candidate = f"{cut}{suffix}"
+            if candidate.lower() not in taken:
+                return candidate
+            counter += 1
+
+    def _discard_sheet(self, sheet: CDispatch) -> None:
+        try:
+            sheet.Delete()
+        except Exception as e:
+            logger.warning(f"Không xóa được sheet vừa tạo: {e}")
+
+    def create_new_sheet(self, workbook: CDispatch, worksheet: CDispatch) -> CDispatch:
+        new_sheet = None
+        try:
             existing_names = [sheet.Name for sheet in workbook.Worksheets]
-            if sheet_name in existing_names:
-                counter = 1
-                while f"{sheet_name}_{counter}" in existing_names:
-                    counter += 1
-                sheet_name = f"{sheet_name}_{counter}"
+            sheet_name = self._unique_sheet_name(
+                self.generate_sheet_name(workbook, worksheet), existing_names
+            )
 
             new_sheet = workbook.Worksheets.Add()
             new_sheet.Name = sheet_name
@@ -515,6 +518,8 @@ class BoxListExportManager:
             return new_sheet
         except Exception as e:
             logger.error(f"Lỗi khi tạo sheet mới: {e}", exc_info=True)
+            if new_sheet is not None:
+                self._discard_sheet(new_sheet)
             raise
 
     def split_into_columns(self, lines: List[str]) -> List[List[str]]:
@@ -552,14 +557,23 @@ class BoxListExportManager:
     def copy_to_clipboard(self, text: str) -> bool:
         try:
             win32clipboard.OpenClipboard()
+        except Exception as e:
+            logger.error(f"Không mở được clipboard: {e}", exc_info=True)
+            return False
+
+        try:
             win32clipboard.EmptyClipboard()
             win32clipboard.SetClipboardText(text, win32clipboard.CF_UNICODETEXT)
-            win32clipboard.CloseClipboard()
             logger.info("Đã copy text vào clipboard")
             return True
         except Exception as e:
             logger.error(f"Lỗi khi copy vào clipboard: {e}", exc_info=True)
             return False
+        finally:
+            try:
+                win32clipboard.CloseClipboard()
+            except Exception as e:
+                logger.warning(f"Không đóng được clipboard: {e}")
 
     def compute_column_width(self, lines: List[str], font_size: int) -> float:
         widest = 0.0
@@ -764,39 +778,6 @@ class BoxListExportManager:
             total_columns=total_columns
         )
 
-    def export_box_list(
-        self,
-        excel_app: CDispatch,
-        workbook: CDispatch,
-        worksheet: CDispatch,
-        selected_sizes: List[str],
-        items_per_box: Optional[int] = None
-    ) -> BoxListExportResult:
-        logger.info(f"Bắt đầu xuất danh sách thùng cho {len(selected_sizes)} sizes")
-
-        try:
-            with bulk_mode(excel_app, manual_calculation=False):
-                box_ranges_dict = self.step_read_box_ranges(worksheet, selected_sizes)
-
-                result = self.step_analyze_and_build_result(
-                    workbook, worksheet, selected_sizes,
-                    box_ranges_dict, items_per_box
-                )
-
-                if result.success:
-                    self.copy_to_clipboard(result.text)
-                    logger.info(
-                        f"Hoàn thành xuất danh sách thùng: "
-                        f"{result.total_boxes} thùng, {result.total_columns} cột"
-                    )
-
-                return result
-
-        except Exception as e:
-            error_msg = f"Lỗi khi xuất danh sách thùng: {str(e)}"
-            logger.error(error_msg, exc_info=True)
-            return BoxListExportResult(success=False, error_message=error_msg)
-    
     def _build_union_range(
         self,
         sheet: CDispatch,
@@ -844,13 +825,8 @@ class BoxListExportManager:
             if raw_values is None:
                 return True, 0, []
 
-            if not isinstance(raw_values, tuple):
-                raw_values = ((raw_values,),)
-
             box_numbers = set()
-            for row_tuple in raw_values:
-                if not isinstance(row_tuple, tuple):
-                    row_tuple = (row_tuple,)
+            for row_tuple in block_values(raw_values):
                 for cell_value in row_tuple:
                     if cell_value is not None:
                         try:

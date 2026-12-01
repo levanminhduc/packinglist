@@ -55,6 +55,8 @@ class FakeComManager:
         self.formatted_sheets = []
         self.ensured_columns = []
         self.columns_to_insert = 0
+        self.total_qty_column = 40
+        self.clear_ranges = []
 
     def open_excel_file(self, file_path):
         self.excel_app = FakeExcelApp()
@@ -72,11 +74,15 @@ class FakeComManager:
         self.current_sheet = sheet_name
         self.worksheet = SimpleNamespace(Name=sheet_name)
 
-    def scan_sizes(self, column=None, start_row=None, end_row=None):
+    def scan_sizes(self, column=None, start_row=None, end_row=None, fix_decimals=True):
+        self.scan_fix_decimals = fix_decimals
         return ["038", "040", "042"]
 
-    def detect_end_row(self, reference_column="A"):
+    def detect_end_row(self):
         return 59
+
+    def find_total_qty_column(self, start_col=None):
+        return self.total_qty_column
 
     def hide_rows_realtime(self, selected_sizes, column=None, start_row=None, end_row=None):
         self.hidden = list(selected_sizes)
@@ -108,8 +114,11 @@ class FakeComManager:
         if self.current_sheet == old_name:
             self.current_sheet = new_name
 
-    def clear_quantity_columns(self, start_row=None, end_row=None, start_col=7, end_col=None):
+    def clear_quantity_columns(self, start_row=None, end_row=None, start_col=None, end_col=None):
+        if self.total_qty_column is None:
+            return 0
         self.cleared_sheets.append(self.current_sheet)
+        self.clear_ranges.append((start_col, end_col))
         return 1353
 
     def format_header_row_no_decimal(self, header_row=18, start_col=7):
@@ -165,7 +174,7 @@ class TestNoWorkbook(unittest.TestCase):
         session = ExcelSession(manager_factory=lambda config: FakeComManager())
 
         with self.assertRaises(RpcError) as caught:
-            session.get_sheet_names({})
+            session.reload_sheets({})
 
         self.assertEqual(caught.exception.code, "NO_WORKBOOK")
         self.assertEqual(caught.exception.message, "Vui lòng mở file Excel trước!")
@@ -175,7 +184,7 @@ class TestNoWorkbook(unittest.TestCase):
         session.close({})
 
         with self.assertRaises(RpcError) as caught:
-            session.get_sheet_names({})
+            session.reload_sheets({})
 
         self.assertEqual(caught.exception.code, "NO_WORKBOOK")
 
@@ -185,7 +194,7 @@ class TestNoWorkbook(unittest.TestCase):
         manager.workbook = None
 
         with self.assertRaises(RpcError) as caught:
-            session.get_sheet_names({})
+            session.reload_sheets({})
 
         self.assertEqual(caught.exception.code, "NO_WORKBOOK")
 
@@ -195,7 +204,7 @@ class TestNoWorkbook(unittest.TestCase):
         manager.workbook = DeadWorkbook()
 
         with self.assertRaises(RpcError) as ctx:
-            session.get_sheet_names({})
+            session.reload_sheets({})
 
         self.assertEqual(ctx.exception.code, "WORKBOOK_GONE")
         self.assertEqual(
@@ -227,7 +236,7 @@ class TestDetach(unittest.TestCase):
         session.detach({})
 
         with self.assertRaises(RpcError) as caught:
-            session.get_sheet_names({})
+            session.reload_sheets({})
 
         self.assertEqual(caught.exception.code, "NO_WORKBOOK")
 
@@ -237,7 +246,23 @@ class TestDetach(unittest.TestCase):
         session.detach({})
         result = session.detach({})
 
-        self.assertEqual(result, {"detached": True})
+        self.assertEqual(result, {"detached": True, "save_error": None})
+
+    def test_opening_another_file_forgets_what_was_cached_for_the_first(self):
+        session, _ = open_session()
+        session.size_column_map = {"038": [7]}
+        session.size_column_scan_ok = False
+        session.items_per_box = 12
+        session._box_export = object()
+        session._pdf_import = object()
+
+        session.open_file({"path": "D:/du_lieu/khac.xlsx"})
+
+        self.assertEqual(session.size_column_map, {})
+        self.assertTrue(session.size_column_scan_ok)
+        self.assertIsNone(session.items_per_box)
+        self.assertIsNone(session._box_export)
+        self.assertIsNone(session._pdf_import)
 
     def test_the_next_file_gets_a_fresh_manager(self):
         managers = []
@@ -287,7 +312,7 @@ class TestManagerLifetime(unittest.TestCase):
     def test_starts_a_fresh_manager_after_excel_died(self):
         self.managers[0].excel_app._alive = False
         with self.assertRaises(RpcError):
-            self.session.get_sheet_names({})
+            self.session.reload_sheets({})
 
         self.session.open_file({"path": "D:/du_lieu/6012.xlsx"})
 
@@ -347,7 +372,7 @@ class TestExcelGone(unittest.TestCase):
         manager.excel_app._alive = False
 
         with self.assertRaises(RpcError) as caught:
-            session.get_sheet_names({})
+            session.reload_sheets({})
 
         self.assertEqual(caught.exception.code, "EXCEL_GONE")
         self.assertEqual(
@@ -360,10 +385,10 @@ class TestExcelGone(unittest.TestCase):
         manager.excel_app._alive = False
 
         with self.assertRaises(RpcError):
-            session.get_sheet_names({})
+            session.reload_sheets({})
 
         with self.assertRaises(RpcError) as caught:
-            session.get_sheet_names({})
+            session.reload_sheets({})
 
         self.assertEqual(caught.exception.code, "NO_WORKBOOK")
 
@@ -500,11 +525,31 @@ class TestPrepareCopiedSheet(unittest.TestCase):
         self.assertEqual(result["current_sheet"], "9013501 (2)")
         self.assertEqual(result["cleared_count"], 1353)
         self.assertEqual(result["sheet_names"], ["GOC", "9013501", "9013501 (2)"])
+        self.assertIsNone(result["warning"])
+
+    def test_wipes_up_to_the_column_before_tot_qty(self):
+        session, manager = open_session()
+        session.copy_sheet({"sheet_name": "9013501"})
+
+        session.prepare_copied_sheet({"sheet_name": "9013501 (2)"})
+
+        self.assertEqual(manager.clear_ranges, [(None, 39)])
+
+    def test_wipes_nothing_and_warns_when_tot_qty_is_missing(self):
+        session, manager = open_session()
+        manager.total_qty_column = None
+        session.copy_sheet({"sheet_name": "9013501"})
+
+        result = session.prepare_copied_sheet({"sheet_name": "9013501 (2)"})
+
+        self.assertEqual(manager.cleared_sheets, [])
+        self.assertEqual(result["cleared_count"], 0)
+        self.assertIn("Tot QTY", result["warning"])
 
     def test_unhides_every_row_on_the_copy(self):
         session, manager = open_session()
         session.copy_sheet({"sheet_name": "9013501"})
-        session.hide_rows({"selected_sizes": ["038"]})
+        manager.hide_rows_realtime(["038"])
 
         session.prepare_copied_sheet({"sheet_name": "9013501 (2)"})
 
@@ -515,13 +560,11 @@ class TestPrepareCopiedSheet(unittest.TestCase):
         session.copy_sheet({"sheet_name": "9013501"})
         session.size_column_map = {"038": [7, 8]}
         session.items_per_box = 12
-        session.allocation_result = object()
 
         session.prepare_copied_sheet({"sheet_name": "9013501 (2)"})
 
         self.assertEqual(session.size_column_map, {})
         self.assertIsNone(session.items_per_box)
-        self.assertIsNone(session.allocation_result)
 
     def test_turns_a_missing_sheet_into_a_domain_error(self):
         session, _ = open_session()
@@ -557,36 +600,6 @@ class TestSizeCommands(unittest.TestCase):
 
         self.assertEqual(result["sizes"], ["038", "040", "042"])
         self.assertEqual(result["end_row"], 59)
-
-    def test_hide_rows_reports_how_many_it_hid(self):
-        result = self.session.hide_rows({"selected_sizes": ["038", "040"]})
-
-        self.assertEqual(result["hidden_count"], 7)
-        self.assertEqual(self.manager.hidden, ["038", "040"])
-
-    def test_hide_rows_draws_nothing_while_it_works(self):
-        self.session.hide_rows({"selected_sizes": ["038"]})
-
-        self.assertEqual(self.manager.excel_app.screen_updating_history, [False, True])
-
-    def test_show_all_puts_every_row_back(self):
-        self.session.hide_rows({"selected_sizes": ["038"]})
-
-        self.session.show_all({})
-
-        self.assertEqual(self.manager.hidden, [])
-
-    def test_insert_missing_rows_names_each_row_it_added(self):
-        result = self.session.insert_missing_rows({"sizes": ["044", "046"]})
-
-        self.assertEqual(result["inserted"], [["044", 19], ["046", 20]])
-
-    def test_insert_missing_rows_accepts_an_empty_list_without_touching_excel(self):
-        result = self.session.insert_missing_rows({"sizes": []})
-
-        self.assertEqual(result["inserted"], [])
-        self.assertEqual(self.manager.insert_calls, [])
-        self.assertEqual(self.manager.excel_app.screen_updating_history, [])
 
 
 class TestDuplicateCommands(unittest.TestCase):
@@ -632,16 +645,12 @@ class RecordingDisplayManager:
         self.last_skipped_sizes = list(skipped)
         self.calls = []
 
-    def get_current_quantities(self, worksheet, sizes, column, column_map=None):
-        self.calls.append(("current", tuple(sizes), column, column_map))
-        return {size: 0 for size in sizes}
-
     def write_allocated_quantities_to_excel(self, excel_app, worksheet, result, sizes, column):
-        self.calls.append(("allocated", tuple(sizes), column))
+        self.calls.append(("allocated", tuple(sizes), column, result))
         return self._written, self._columns_used
 
     def write_quantities_to_excel(self, excel_app, worksheet, sizes, quantities,
-                                  current, column, column_map=None):
+                                  column, column_map=None):
         self.calls.append(("plain", tuple(sizes), dict(quantities), column, column_map))
         return self._written
 
@@ -687,46 +696,12 @@ class FakeQuantitySheet:
 
 class TestQuantityReadCommands(unittest.TestCase):
 
-    def test_read_current_sends_the_remembered_column_map(self):
-        session, _, display_manager = open_quantity_session()
-        session.size_column_map = {"038": [7]}
-
-        session.read_current_quantities({"selected_sizes": ["038"]})
-
-        self.assertEqual(display_manager.calls[0][3], {"038": [7]})
-
-    def test_read_current_sends_no_map_when_the_sheet_has_none(self):
-        session, _, display_manager = open_quantity_session()
-
-        session.read_current_quantities({"selected_sizes": ["038"]})
-
-        self.assertIsNone(display_manager.calls[0][3])
-
     def test_read_items_per_box_pulls_the_divisor_out_of_g18(self):
         session, _, _ = open_quantity_session(
             worksheet_values={("f", 18, 7): "=SUM(G19:G59)/20"}
         )
 
         self.assertEqual(session.read_items_per_box({})["items_per_box"], 20)
-
-    def test_read_total_qty_finds_the_total_row(self):
-        session, _, _ = open_quantity_session(
-            worksheet_values={(15, 3): "Tot QTY", (15, 8): 1200}
-        )
-
-        self.assertEqual(session.read_total_qty({})["total_qty"], 1200)
-
-    def test_validate_answers_with_no_error_for_sound_input(self):
-        session, _, _ = open_quantity_session()
-
-        self.assertIsNone(session.validate_quantities({"raw_quantities": {"038": "45"}})["error"])
-
-    def test_validate_names_the_offending_size(self):
-        session, _, _ = open_quantity_session()
-
-        error = session.validate_quantities({"raw_quantities": {"038": "9999"}})["error"]
-
-        self.assertEqual(error["code"], "OUT_OF_RANGE")
 
 
 class TestAllocateCommand(unittest.TestCase):
@@ -745,7 +720,7 @@ class TestAllocateCommand(unittest.TestCase):
         session, _, display_manager = open_quantity_session()
 
         session.allocate({"raw_quantities": {"038": "45"}, "items_per_box": 20})
-        session.write_quantities({
+        session.auto_save_quantities({
             "selected_sizes": ["038"],
             "raw_quantities": {"038": "45"},
         })
@@ -757,53 +732,27 @@ class TestAllocateCommand(unittest.TestCase):
 
         session.allocate({"raw_quantities": {"038": "45"}, "items_per_box": 20})
         session.allocate({"raw_quantities": {"038": "45"}, "items_per_box": None})
-        session.write_quantities({
+        session.auto_save_quantities({
             "selected_sizes": ["038"],
             "raw_quantities": {"038": "45"},
         })
 
         self.assertIn("plain", [call[0] for call in display_manager.calls])
 
-    def test_throws_away_a_stale_allocation_when_every_quantity_is_cleared(self):
+    def test_auto_save_allocates_from_its_own_quantities_not_the_last_allocate(self):
         session, _, display_manager = open_quantity_session()
 
         session.allocate({"raw_quantities": {"038": "45"}, "items_per_box": 20})
-        session.allocate({"raw_quantities": {"038": ""}, "items_per_box": 20})
+        session.auto_save_quantities({
+            "selected_sizes": ["038"],
+            "raw_quantities": {"038": "60"},
+        })
 
-        self.assertIsNone(session.allocation_result)
+        allocation = display_manager.calls[-1][3]
+        self.assertEqual(allocation.allocations["038"].total_pcs, 60)
 
 
 class TestQuantityWriteCommands(unittest.TestCase):
-
-    def test_write_draws_nothing_while_it_works(self):
-        session, manager, _ = open_quantity_session()
-
-        session.write_quantities({
-            "selected_sizes": ["038"],
-            "raw_quantities": {"038": "45"},
-        })
-
-        self.assertEqual(manager.excel_app.screen_updating_history, [False, True])
-
-    def test_write_turns_the_drawing_back_on_after_a_refusal(self):
-        session, manager, _ = open_quantity_session()
-
-        with self.assertRaises(RpcError):
-            session.write_quantities({"selected_sizes": [], "raw_quantities": {}})
-
-        self.assertEqual(manager.excel_app.screen_updating_history, [False, True])
-
-    def test_write_refuses_when_the_layout_was_never_read(self):
-        session, _, _ = open_quantity_session()
-        session.size_column_scan_ok = False
-
-        with self.assertRaises(RpcError) as caught:
-            session.write_quantities({
-                "selected_sizes": ["038"],
-                "raw_quantities": {"038": "45"},
-            })
-
-        self.assertEqual(caught.exception.code, "LAYOUT_NOT_SCANNED")
 
     def test_auto_save_stays_quiet_when_there_is_nothing_to_save(self):
         session, _, _ = open_quantity_session()
@@ -814,39 +763,6 @@ class TestQuantityWriteCommands(unittest.TestCase):
         })
 
         self.assertFalse(outcome["saved"])
-
-    def test_dialog_write_uses_the_quantities_it_was_handed(self):
-        session, _, display_manager = open_quantity_session()
-
-        session.write_dialog_quantities({
-            "selected_sizes": ["038"],
-            "quantities": {"038": 45},
-            "current_quantities": {"038": 0},
-        })
-
-        plain = [call for call in display_manager.calls if call[0] == "plain"][0]
-        self.assertEqual(plain[2], {"038": 45})
-
-    def test_dialog_write_does_not_reread_what_the_tab_already_read(self):
-        session, _, display_manager = open_quantity_session()
-
-        session.write_dialog_quantities({
-            "selected_sizes": ["038"],
-            "quantities": {"038": 45},
-            "current_quantities": {"038": 0},
-        })
-
-        self.assertEqual([call[0] for call in display_manager.calls], ["plain"])
-
-    def test_dialog_write_reads_for_itself_when_the_tab_hands_over_nothing(self):
-        session, _, display_manager = open_quantity_session()
-
-        session.write_dialog_quantities({
-            "selected_sizes": ["038"],
-            "quantities": {"038": 45},
-        })
-
-        self.assertEqual([call[0] for call in display_manager.calls], ["current", "plain"])
 
 
 class FakeFieldManager:
@@ -872,98 +788,6 @@ class FakeFieldManager:
     get_current_color_code = get_current_po
     validate_color_code = validate_po
     update_color_code_bulk = update_po_bulk
-
-
-def open_field_session(po=None, color=None):
-    manager = FakeComManager()
-    po = po or FakeFieldManager()
-    color = color or FakeFieldManager(current="BLACK")
-    session = ExcelSession(
-        manager_factory=lambda config: manager,
-        po_manager_factory=lambda config: po,
-        color_manager_factory=lambda config: color,
-    )
-    session.open_file({"path": "D:/du_lieu/6012.xlsx"})
-    return session, manager, po, color
-
-
-class TestPoCommands(unittest.TestCase):
-
-    def test_reads_the_po_the_sheet_carries(self):
-        session, _, _, _ = open_field_session()
-
-        self.assertEqual(session.get_current_po({})["po"], "PO-123")
-
-    def test_updates_every_data_row_and_says_how_many(self):
-        session, _, po, _ = open_field_session()
-
-        result = session.update_po({"po": "PO-999"})
-
-        self.assertEqual(result["updated_count"], 41)
-        self.assertEqual(po.written, "PO-999")
-
-    def test_updating_draws_nothing_while_it_works(self):
-        session, manager, _, _ = open_field_session()
-
-        session.update_po({"po": "PO-999"})
-
-        self.assertEqual(manager.excel_app.screen_updating_history, [False, True])
-
-    def test_refuses_an_invalid_po_before_touching_excel(self):
-        po = FakeFieldManager(valid=False, message="Giá trị không được để trống")
-        session, manager, _, _ = open_field_session(po=po)
-
-        with self.assertRaises(RpcError) as caught:
-            session.update_po({"po": "   "})
-
-        self.assertEqual(caught.exception.code, "INVALID_PO")
-        self.assertEqual(caught.exception.message, "Giá trị không được để trống")
-        self.assertIsNone(po.written)
-        self.assertEqual(manager.excel_app.screen_updating_history, [])
-
-    def test_validate_reports_without_writing(self):
-        po = FakeFieldManager(valid=False, message="Giá trị không được để trống")
-        session, _, _, _ = open_field_session(po=po)
-
-        result = session.validate_po({"po": ""})
-
-        self.assertFalse(result["valid"])
-        self.assertEqual(result["message"], "Giá trị không được để trống")
-        self.assertIsNone(po.written)
-
-
-class TestColorCommands(unittest.TestCase):
-
-    def test_reads_the_colour_the_sheet_carries(self):
-        session, _, _, _ = open_field_session()
-
-        self.assertEqual(session.get_current_color({})["color"], "BLACK")
-
-    def test_updates_every_data_row_and_says_how_many(self):
-        session, _, _, color = open_field_session()
-
-        result = session.update_color({"color": "NAVY"})
-
-        self.assertEqual(result["updated_count"], 41)
-        self.assertEqual(color.written, "NAVY")
-
-    def test_refuses_an_invalid_colour_before_touching_excel(self):
-        color = FakeFieldManager(valid=False, message="Giá trị không được để trống")
-        session, manager, _, _ = open_field_session(color=color)
-
-        with self.assertRaises(RpcError) as caught:
-            session.update_color({"color": ""})
-
-        self.assertEqual(caught.exception.code, "INVALID_COLOR")
-        self.assertIsNone(color.written)
-        self.assertEqual(manager.excel_app.screen_updating_history, [])
-
-    def test_the_two_fields_do_not_share_a_manager(self):
-        session, _, po, color = open_field_session()
-
-        session.update_po({"po": "PO-999"})
-
-        self.assertIsNone(color.written)
 
 
 class FakeBoxSheet:
@@ -1040,13 +864,6 @@ def open_box_session(fail_at=None):
 
 
 class TestBoxCommands(unittest.TestCase):
-
-    def test_read_ranges_answers_with_plain_lists(self):
-        session, _, _ = open_box_session()
-
-        result = session.read_box_ranges({"selected_sizes": ["038"]})
-
-        self.assertEqual(result["box_ranges"], {"038": [(1, 5)]})
 
     def test_export_runs_every_step_and_names_the_sheet(self):
         session, _, export_manager = open_box_session()
@@ -1270,7 +1087,7 @@ class TestImportOntoAClearedSheet(unittest.TestCase):
     def test_splits_each_size_by_the_carton_size_on_g18(self):
         self._import()
 
-        allocations = self.session.allocation_result.allocations
+        allocations = self.display_manager.calls[-1][3].allocations
         self.assertEqual(self.session.items_per_box, 12)
         self.assertEqual((allocations["038"].full_boxes, allocations["038"].remainder), (3, 9))
         self.assertEqual((allocations["040"].full_boxes, allocations["040"].remainder), (2, 11))
@@ -1304,80 +1121,6 @@ class TestImportOntoAClearedSheet(unittest.TestCase):
         self.assertEqual(self.manager.ensured_columns, [])
 
 
-class TestPdfTextCommands(unittest.TestCase):
-
-    def setUp(self):
-        self.session = ExcelSession(manager_factory=lambda config: FakeComManager())
-
-    def test_reads_a_pdf_without_needing_a_workbook(self):
-        import excel_automation.pdf.pdf_text_extractor as extractor
-        original = extractor.extract_pdf_text
-        extractor.extract_pdf_text = lambda path, on_progress=None, engine=None: "noi dung PDF"
-        try:
-            result = self.session.extract_pdf_text({"path": "D:/a.pdf"})
-        finally:
-            extractor.extract_pdf_text = original
-
-        self.assertEqual(result["text"], "noi dung PDF")
-        self.assertEqual(result["length"], len("noi dung PDF"))
-
-    def test_passes_the_chosen_engine_through(self):
-        import excel_automation.pdf.pdf_text_extractor as extractor
-        seen = {}
-        original = extractor.extract_pdf_text
-
-        def spy(path, on_progress=None, engine=None):
-            seen["engine"] = engine
-            return ""
-
-        extractor.extract_pdf_text = spy
-        try:
-            self.session.extract_pdf_text({"path": "D:/a.pdf", "engine": "pdfplumber"})
-        finally:
-            extractor.extract_pdf_text = original
-
-        self.assertEqual(seen["engine"], "pdfplumber")
-
-    def test_reports_page_progress_while_reading(self):
-        import excel_automation.pdf.pdf_text_extractor as extractor
-        original = extractor.extract_pdf_text
-
-        def spy(path, on_progress=None, engine=None):
-            on_progress(1, 3)
-            on_progress(2, 3)
-            return "x"
-
-        extractor.extract_pdf_text = spy
-        seen = []
-        try:
-            self.session.extract_pdf_text(
-                {"path": "D:/a.pdf"},
-                progress=lambda step, total, label: seen.append((step, total, label)),
-            )
-        finally:
-            extractor.extract_pdf_text = original
-
-        self.assertEqual(seen[0], (1, 3, "Đang đọc trang 1/3"))
-        self.assertEqual(len(seen), 2)
-
-    def test_a_broken_pdf_becomes_a_domain_error(self):
-        import excel_automation.pdf.pdf_text_extractor as extractor
-        original = extractor.extract_pdf_text
-
-        def explode(path, on_progress=None, engine=None):
-            raise RuntimeError("File PDF có mật khẩu bảo vệ")
-
-        extractor.extract_pdf_text = explode
-        try:
-            with self.assertRaises(RpcError) as caught:
-                self.session.extract_pdf_text({"path": "D:/a.pdf"})
-        finally:
-            extractor.extract_pdf_text = original
-
-        self.assertEqual(caught.exception.code, "COMMAND_FAILED")
-        self.assertIn("mật khẩu", caught.exception.message)
-
-
 class TestConfigCommands(unittest.TestCase):
 
     def setUp(self):
@@ -1388,13 +1131,17 @@ class TestConfigCommands(unittest.TestCase):
         self.config.get_start_row = lambda: self.config._values["start_row"]
         self.config.get_end_row = lambda: self.config._values["end_row"]
         self.config.get_sheet_name = lambda: self.config._values["sheet_name"]
-        self.config.set_column = lambda v: self.config._values.__setitem__("column", v)
-        self.config.set_start_row = lambda v: self.config._values.__setitem__("start_row", v)
-        self.config.set_end_row = lambda v: self.config._values.__setitem__("end_row", v)
-        self.config.set_sheet_name = lambda v: self.config._values.__setitem__("sheet_name", v)
+        self.config.update_config = self._update_config
         self.session = ExcelSession(
             manager_factory=lambda config: FakeComManager(),
             config=self.config,
+        )
+
+    def _update_config(self, column, start_row, end_row, sheet_name):
+        if start_row >= end_row:
+            raise ValueError("Dòng bắt đầu phải < dòng kết thúc")
+        self.config._values.update(
+            column=column, start_row=start_row, end_row=end_row, sheet_name=sheet_name
         )
 
     def test_reads_the_current_settings_without_a_workbook(self):
@@ -1411,6 +1158,25 @@ class TestConfigCommands(unittest.TestCase):
 
         self.assertEqual(result["size_filter"]["column"], "G")
         self.assertEqual(result["size_filter"]["start_row"], 19)
+
+    def test_saves_nothing_when_one_setting_is_unknown(self):
+        with self.assertRaises(RpcError):
+            self.session.set_config({
+                "section": "size_filter",
+                "values": {"column": "G", "mau_sac": "do"},
+            })
+
+        self.assertEqual(self.config._values["column"], "F")
+
+    def test_saves_nothing_when_the_values_do_not_fit_together(self):
+        with self.assertRaises(RpcError) as caught:
+            self.session.set_config({
+                "section": "size_filter",
+                "values": {"start_row": 80},
+            })
+
+        self.assertEqual(caught.exception.code, "COMMAND_FAILED")
+        self.assertEqual(self.config._values["start_row"], 19)
 
     def test_refuses_an_unknown_group(self):
         with self.assertRaises(RpcError) as caught:
@@ -1465,6 +1231,7 @@ class TestHeaderAndPoll(unittest.TestCase):
         result = self.session.poll({})
 
         self.assertEqual(result["sizes"], ["038", "040", "042"])
+        self.assertFalse(self.manager.scan_fix_decimals)
         self.assertEqual(result["sheet_names"], ["GOC", "9013501"])
         self.assertEqual(result["current_sheet"], "GOC")
 

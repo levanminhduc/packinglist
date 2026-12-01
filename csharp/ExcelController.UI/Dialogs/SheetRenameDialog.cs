@@ -34,16 +34,12 @@ public sealed class SheetRenameDialog : DialogBase
     {
         var value = _input.Text.Trim();
 
-        if (value.Length == 0)
+        var others = _existingNames.Where(
+            n => !n.Equals(OldName, StringComparison.OrdinalIgnoreCase));
+        var problem = SheetNameRules.Validate(value, others);
+        if (problem is not null)
         {
-            UiMessage.Warn(this, "Tên sheet không được rỗng");
-            return;
-        }
-
-        if (!value.Equals(OldName, StringComparison.OrdinalIgnoreCase) &&
-            _existingNames.Any(n => n.Equals(value, StringComparison.OrdinalIgnoreCase)))
-        {
-            UiMessage.Warn(this, $"Sheet '{value}' đã tồn tại");
+            UiMessage.Warn(this, problem);
             return;
         }
 

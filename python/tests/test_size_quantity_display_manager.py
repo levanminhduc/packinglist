@@ -59,7 +59,7 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
 
         manager.write_quantities_to_excel(
             make_excel_app(), worksheet,
-            ["044", "046"], {"044": 20, "046": 30}, {}, "F",
+            ["044", "046"], {"044": 20, "046": 30}, "F",
             start_row=19, end_row=21
         )
 
@@ -72,7 +72,7 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
 
         manager.write_quantities_to_excel(
             make_excel_app(), worksheet,
-            ["044", "046"], {"044": 20, "046": 30}, {}, "F",
+            ["044", "046"], {"044": 20, "046": 30}, "F",
             start_row=19, end_row=21,
             column_map={"044": [7], "046": [12]}
         )
@@ -87,7 +87,7 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
 
         written = manager.write_quantities_to_excel(
             make_excel_app(), worksheet,
-            ["044", "046"], {"044": 20, "046": 30}, {}, "F",
+            ["044", "046"], {"044": 20, "046": 30}, "F",
             start_row=19, end_row=21,
             column_map={"044": [7], "046": [12, 13]}
         )
@@ -103,7 +103,7 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
 
         written = manager.write_quantities_to_excel(
             make_excel_app(), worksheet,
-            ["044", "046"], {"044": 20, "046": 30}, {}, "F",
+            ["044", "046"], {"044": 20, "046": 30}, "F",
             start_row=19, end_row=21,
             column_map={"044": [12]}
         )
@@ -119,7 +119,7 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
 
         manager.write_quantities_to_excel(
             make_excel_app(), worksheet,
-            ["044", "046", "048"], {"044": 20, "046": 30, "048": 40}, {}, "F",
+            ["044", "046", "048"], {"044": 20, "046": 30, "048": 40}, "F",
             start_row=19, end_row=21,
             column_map={"044": [8], "048": [9]}
         )
@@ -139,7 +139,7 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
 
         manager.write_quantities_to_excel(
             make_excel_app(), worksheet,
-            ["044", "046"], {"044": 20, "046": None}, {"046": 30}, "F",
+            ["044", "046"], {"044": 20, "046": None}, "F",
             start_row=19, end_row=21,
             column_map={"044": [7]}
         )
@@ -153,7 +153,7 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
 
         manager.write_quantities_to_excel(
             make_excel_app(), worksheet,
-            ["044", "046", "048"], {"044": 20, "046": 30, "048": 40}, {}, "F",
+            ["044", "046", "048"], {"044": 20, "046": 30, "048": 40}, "F",
             start_row=19, end_row=21,
             column_map={"044": [7], "046": [12, 13]}
         )
@@ -166,7 +166,7 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
 
         manager.write_quantities_to_excel(
             make_excel_app(), worksheet,
-            ["044", "046"], {"044": 20, "046": 30}, {}, "F",
+            ["044", "046"], {"044": 20, "046": 30}, "F",
             start_row=19, end_row=21,
             column_map={"044": [7], "046": [12]}
         )
@@ -174,81 +174,53 @@ class TestWriteQuantitiesColumnMap(unittest.TestCase):
         self.assertEqual(manager.last_skipped_sizes, [])
 
 
-class TestGetCurrentQuantitiesColumnMap(unittest.TestCase):
+class TestBlankQuantityClearsTheCell(unittest.TestCase):
 
     def _cells(self):
-        cells = {}
-        for row in range(19, 22):
-            cells[(row, 1)] = f"r{row}"
-        cells[(19, 6)] = "044"
-        cells[(20, 6)] = "046"
-        cells[(21, 6)] = "048"
-        cells[(19, 7)] = 11
-        cells[(20, 8)] = 22
-        cells[(21, 9)] = 33
-        cells[(19, 12)] = 100
-        cells[(20, 13)] = 200
-        cells[(20, 14)] = 50
+        cells = {(19, 6): "044", (20, 6): "046", (19, 7): 11, (20, 12): 22}
         return cells
 
-    def test_khong_co_column_map_van_doc_theo_vi_tri(self):
-        worksheet = FakeWorksheet(self._cells())
-        manager = make_manager()
-
-        result = manager.get_current_quantities(
-            worksheet, ["044", "046", "048"], "F",
-            start_row=19, end_row=21
+    def _write(self, worksheet, quantities, column_map=None):
+        return make_manager().write_quantities_to_excel(
+            make_excel_app(), worksheet,
+            ["044", "046"], quantities, "F",
+            start_row=19, end_row=20,
+            column_map=column_map
         )
 
-        self.assertEqual(result, {"044": 11, "046": 22, "048": 33})
+    def test_none_xoa_o_cua_size_theo_column_map(self):
+        worksheet = RecordingWorksheet(self._cells())
 
-    def test_column_map_doc_dung_cot_that_khong_theo_vi_tri(self):
-        worksheet = FakeWorksheet(self._cells())
-        manager = make_manager()
+        written = self._write(worksheet, {"044": None, "046": 30}, {"044": [7], "046": [12]})
 
-        result = manager.get_current_quantities(
-            worksheet, ["044", "046"], "F",
-            start_row=19, end_row=21,
-            column_map={"044": [12], "046": [13]}
+        self.assertIsNone(worksheet.writes[(19, 7)])
+        self.assertEqual(worksheet.writes[(20, 12)], 30)
+        self.assertEqual(written, 2)
+
+    def test_none_xoa_o_theo_vi_tri_khi_khong_co_column_map(self):
+        worksheet = RecordingWorksheet(self._cells())
+
+        self._write(worksheet, {"044": None})
+
+        self.assertEqual(worksheet.writes, {(19, 7): None})
+
+    def test_size_khong_co_trong_yeu_cau_thi_khong_dong_toi(self):
+        worksheet = RecordingWorksheet(self._cells())
+
+        self._write(worksheet, {"046": 30}, {"044": [7], "046": [12]})
+
+        self.assertEqual(list(worksheet.writes), [(20, 12)])
+
+    def test_cot_thung_dau_di_theo_cot_size(self):
+        worksheet = RecordingWorksheet({(19, 8): "044", (20, 8): "046"})
+
+        make_manager().write_quantities_to_excel(
+            make_excel_app(), worksheet,
+            ["044", "046"], {"044": 20, "046": 30}, "H",
+            start_row=19, end_row=20
         )
 
-        self.assertEqual(result, {"044": 100, "046": 200})
-
-    def test_column_map_nhieu_cot_thi_cong_don(self):
-        worksheet = FakeWorksheet(self._cells())
-        manager = make_manager()
-
-        result = manager.get_current_quantities(
-            worksheet, ["046"], "F",
-            start_row=19, end_row=21,
-            column_map={"046": [13, 14]}
-        )
-
-        self.assertEqual(result, {"046": 250})
-
-    def test_size_ngoai_column_map_tra_ve_none(self):
-        worksheet = FakeWorksheet(self._cells())
-        manager = make_manager()
-
-        result = manager.get_current_quantities(
-            worksheet, ["044", "048"], "F",
-            start_row=19, end_row=21,
-            column_map={"044": [12]}
-        )
-
-        self.assertEqual(result, {"044": 100, "048": None})
-
-    def test_column_map_rong_giu_hanh_vi_cu(self):
-        worksheet = FakeWorksheet(self._cells())
-        manager = make_manager()
-
-        result = manager.get_current_quantities(
-            worksheet, ["044", "046"], "F",
-            start_row=19, end_row=21,
-            column_map={}
-        )
-
-        self.assertEqual(result, {"044": 11, "046": 22})
+        self.assertEqual(worksheet.writes, {(19, 9): 20, (20, 10): 30})
 
 
 class TestWriteAllocatedQuantities(unittest.TestCase):

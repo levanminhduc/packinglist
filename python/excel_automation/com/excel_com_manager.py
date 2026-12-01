@@ -1,26 +1,47 @@
 from typing import List, Optional, Set, Tuple
 from pathlib import Path
 import logging
+import os
 import re
 import win32com.client
 from win32com.client import CDispatch
 
+from excel_automation.box.box_column_scanner import scan_box_columns
 from excel_automation.com.com_state import bulk_mode, force_interactive
 from excel_automation.config.size_filter_config import SizeFilterConfig
-from excel_automation.template_layout import BOX_START_ROW, BOX_END_ROW
+from excel_automation.template_layout import (
+    BOX_START_ROW,
+    BOX_END_ROW,
+    CARTON_COUNT_ROW,
+    DEFAULT_SCAN_END_COLUMN,
+    HEADER_FIRST_ROW,
+    HEADER_LAST_ROW,
+    HEADER_ROWS,
+    TOT_QTY_LABELS,
+)
 from excel_automation.sheet_utils import (
+    block_values,
+    column_values,
     convert_column_letter_to_index,
     convert_index_to_column_letter,
+    find_last_header_column,
     get_size_sort_key,
     normalize_size_value,
     find_last_data_row,
-    find_size_insert_row
+    find_size_insert_row,
+    row_values,
 )
 
 logger = logging.getLogger(__name__)
 
 XL_TO_RIGHT = -4161
 BOX_CHAIN_PATTERN = re.compile(r'^=\$?[A-Z]{1,2}\$?16\+1$', re.IGNORECASE)
+SHEET_NAME_MAX_LENGTH = 31
+SHEET_NAME_FORBIDDEN_CHARACTERS = ":\\/?*[]"
+
+
+class InvalidSheetNameError(ValueError):
+    pass
 
 
 class ExcelCOMManager:
@@ -95,18 +116,16 @@ class ExcelCOMManager:
 
             force_interactive(self.excel_app)
 
-            if self.workbook is not None:
-                try:
-                    self.workbook.Close(SaveChanges=False)
-                    logger.info("Đã đóng workbook cũ trước khi mở file mới")
-                except Exception:
-                    pass
-                self.workbook = None
-                self.worksheet = None
+            self.workbook = None
+            self.worksheet = None
 
             abs_path = str(file_path_obj.absolute())
-            logger.info(f"Đang mở workbook: {abs_path}")
-            self.workbook = self.excel_app.Workbooks.Open(abs_path)
+            self.workbook = self._find_open_workbook(abs_path)
+            if self.workbook is None:
+                logger.info(f"Đang mở workbook: {abs_path}")
+                self.workbook = self.excel_app.Workbooks.Open(abs_path)
+            else:
+                logger.info(f"Workbook đã mở sẵn trong Excel, dùng lại: {abs_path}")
             self.current_file = file_path
             self._invalidate_sheet_names_cache()
 
@@ -134,6 +153,28 @@ class ExcelCOMManager:
             self._cleanup_on_error()
             raise RuntimeError(f"Không thể mở file Excel: {str(e)}")
     
+    @staticmethod
+    def _normalize_path(path: str) -> str:
+        return os.path.normpath(os.path.abspath(str(path))).lower()
+
+    def _find_open_workbook(self, abs_path: str) -> Optional[CDispatch]:
+        target = self._normalize_path(abs_path)
+        workbooks = self.excel_app.Workbooks
+        try:
+            count = int(workbooks.Count)
+        except Exception as e:
+            logger.warning(f"Không đếm được workbook đang mở: {e}")
+            return None
+
+        for index in range(1, count + 1):
+            try:
+                candidate = workbooks.Item(index)
+                if self._normalize_path(candidate.FullName) == target:
+                    return candidate
+            except Exception as e:
+                logger.debug(f"Bỏ qua workbook thứ {index}: {e}")
+        return None
+
     def get_sheet_names(self, use_cache: bool = False) -> List[str]:
         if self.workbook is None:
             raise RuntimeError("Chưa mở workbook nào")
@@ -200,15 +241,24 @@ class ExcelCOMManager:
             logger.error(f"Lỗi khi chuyển sheet: {e}")
             raise RuntimeError(f"Không thể chuyển sang sheet '{sheet_name}': {str(e)}")
     
-    def detect_end_row(self, reference_column: str = 'A') -> int:
-        """Tự nhận diện dòng cuối cùng có dữ liệu trong worksheet."""
+    def detect_end_row(self, reference_column: Optional[str] = None) -> int:
         if self.worksheet is None:
             return self.config.get_end_row()
 
-        col_num = self._column_letter_to_number(reference_column)
+        col_num = convert_column_letter_to_index(reference_column or self.config.get_column())
         start_row = self.config.get_start_row()
         detected = find_last_data_row(self.worksheet, col_num, start_row)
         return detected
+
+    def _first_box_column(self) -> int:
+        return convert_column_letter_to_index(self.config.get_column()) + 1
+
+    def _last_header_column(self) -> int:
+        try:
+            return find_last_header_column(self.worksheet, HEADER_ROWS)
+        except RuntimeError as e:
+            logger.warning(f"{e}, dùng mặc định {DEFAULT_SCAN_END_COLUMN} cột")
+            return DEFAULT_SCAN_END_COLUMN
 
     def scan_sizes(self, column: Optional[str] = None, start_row: Optional[int] = None,
                    end_row: Optional[int] = None, fix_decimals: bool = True) -> List[str]:
@@ -220,21 +270,16 @@ class ExcelCOMManager:
         end_row = end_row or self.detect_end_row()
 
         try:
-            col_num = self._column_letter_to_number(column)
+            col_num = convert_column_letter_to_index(column)
             range_str = f"{column}{start_row}:{column}{end_row}"
             raw_values = self.worksheet.Range(range_str).Value
 
             if raw_values is None:
                 return []
 
-            if not isinstance(raw_values, tuple):
-                raw_values = ((raw_values,),)
-
             sizes: Set[str] = set()
 
-            for row_offset, row_tuple in enumerate(raw_values):
-                cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
-
+            for row_offset, cell_value in enumerate(column_values(raw_values)):
                 if cell_value is not None:
                     size_str = normalize_size_value(cell_value)
 
@@ -298,12 +343,8 @@ class ExcelCOMManager:
                 if raw_values is None:
                     hidden_flags = [True] * total_rows
                 else:
-                    if not isinstance(raw_values, tuple):
-                        raw_values = ((raw_values,),)
-
                     hidden_flags = []
-                    for row_tuple in raw_values:
-                        cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
+                    for cell_value in column_values(raw_values):
                         if cell_value is not None:
                             size_str = normalize_size_value(cell_value)
                             hidden_flags.append(size_str not in selected_set)
@@ -355,18 +396,11 @@ class ExcelCOMManager:
     
     def _collect_size_rows(self, col_num: int, start_row: int) -> List[Tuple[int, str]]:
         last_row = find_last_data_row(self.worksheet, col_num, start_row)
-        col_letter = self._number_to_column_letter(col_num)
+        col_letter = convert_index_to_column_letter(col_num)
         raw_values = self.worksheet.Range(f"{col_letter}{start_row}:{col_letter}{last_row}").Value
 
-        if raw_values is None:
-            return []
-
-        if not isinstance(raw_values, tuple):
-            raw_values = ((raw_values,),)
-
         row_sizes: List[Tuple[int, str]] = []
-        for row_offset, row_tuple in enumerate(raw_values):
-            cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
+        for row_offset, cell_value in enumerate(column_values(raw_values)):
             size_str = normalize_size_value(cell_value)
             if size_str:
                 row_sizes.append((start_row + row_offset, size_str))
@@ -374,8 +408,8 @@ class ExcelCOMManager:
         return row_sizes
 
     def _get_quantity_end_column(self) -> int:
-        detected = self._detect_protected_column(7)
-        return (detected - 1) if detected else 51
+        detected = self.find_total_qty_column()
+        return (detected - 1) if detected else self._last_header_column()
 
     def _update_total_row_formulas(self, start_row: int, last_size_row: int) -> int:
         total_row = last_size_row + 1
@@ -384,7 +418,7 @@ class ExcelCOMManager:
             self.worksheet.Cells(total_row, 1),
             self.worksheet.Cells(total_row, 10)
         ).Value
-        label_row = label_values[0] if isinstance(label_values, tuple) else (label_values,)
+        label_row = row_values(label_values)
 
         has_total_label = any(
             label and "tot qty" in str(label).lower()
@@ -403,14 +437,15 @@ class ExcelCOMManager:
         )
         updated_count = 0
 
+        first_col = self._first_box_column()
         formulas_raw = self.worksheet.Range(
-            self.worksheet.Cells(total_row, 7),
-            self.worksheet.Cells(total_row, 59)
+            self.worksheet.Cells(total_row, first_col),
+            self.worksheet.Cells(total_row, max(self._last_header_column(), first_col))
         ).Formula
-        formula_row = formulas_raw[0] if isinstance(formulas_raw, tuple) else (formulas_raw,)
+        formula_row = row_values(formulas_raw)
 
         for col_offset, formula in enumerate(formula_row):
-            col = 7 + col_offset
+            col = first_col + col_offset
             if not isinstance(formula, str):
                 continue
 
@@ -418,7 +453,7 @@ class ExcelCOMManager:
             if not match:
                 continue
 
-            col_letter = self._number_to_column_letter(col)
+            col_letter = convert_index_to_column_letter(col)
             if match.group(1).upper() != col_letter or match.group(2).upper() != col_letter:
                 continue
 
@@ -445,15 +480,15 @@ class ExcelCOMManager:
             return []
 
         column = self.config.get_column()
-        col_num = self._column_letter_to_number(column)
+        col_num = convert_column_letter_to_index(column)
         start_row = self.config.get_start_row()
         inserted: List[Tuple[str, int]] = []
 
         try:
             with bulk_mode(self.excel_app):
                 qty_end_col = self._get_quantity_end_column()
-                start_letter = self._number_to_column_letter(7)
-                end_letter = self._number_to_column_letter(qty_end_col)
+                start_letter = convert_index_to_column_letter(self._first_box_column())
+                end_letter = convert_index_to_column_letter(qty_end_col)
 
                 row_sizes = self._collect_size_rows(col_num, start_row)
                 if not row_sizes:
@@ -566,18 +601,38 @@ class ExcelCOMManager:
             logger.error(f"Lỗi khi copy sheet: {e}")
             raise RuntimeError(f"Không thể copy sheet: {str(e)}")
 
+    def _validate_new_sheet_name(self, old_name: str, new_name: Optional[str]) -> str:
+        name = (new_name or "").strip()
+
+        if not name:
+            raise InvalidSheetNameError("Tên sheet không được để trống")
+        if len(name) > SHEET_NAME_MAX_LENGTH:
+            raise InvalidSheetNameError(
+                f"Tên sheet dài {len(name)} ký tự, tối đa {SHEET_NAME_MAX_LENGTH} ký tự"
+            )
+
+        forbidden = [char for char in SHEET_NAME_FORBIDDEN_CHARACTERS if char in name]
+        if forbidden:
+            raise InvalidSheetNameError(
+                f"Tên sheet không được chứa các ký tự: {' '.join(forbidden)}"
+            )
+        if name.startswith("'") or name.endswith("'"):
+            raise InvalidSheetNameError(
+                "Tên sheet không được bắt đầu hoặc kết thúc bằng dấu nháy đơn"
+            )
+
+        for sheet in self.workbook.Sheets:
+            existing = sheet.Name.lower()
+            if existing == name.lower() and existing != old_name.lower():
+                raise InvalidSheetNameError(f"Sheet '{name}' đã tồn tại")
+
+        return name
+
     def rename_sheet(self, old_name: str, new_name: str) -> None:
         if self.workbook is None:
             raise RuntimeError("Chưa mở workbook nào")
 
-        if not new_name or not new_name.strip():
-            raise ValueError("Tên sheet không được rỗng")
-
-        new_name = new_name.strip()
-
-        for sheet in self.workbook.Sheets:
-            if sheet.Name.lower() == new_name.lower():
-                raise ValueError(f"Sheet '{new_name}' đã tồn tại")
+        new_name = self._validate_new_sheet_name(old_name, new_name)
 
         try:
             self.workbook.Sheets(old_name).Name = new_name
@@ -591,10 +646,11 @@ class ExcelCOMManager:
             raise RuntimeError(f"Không thể đổi tên sheet: {str(e)}")
 
     def ensure_box_columns(self, required_columns: int, start_row: Optional[int] = None,
-                           end_row: Optional[int] = None, start_col: int = 7) -> int:
+                           end_row: Optional[int] = None, start_col: Optional[int] = None) -> int:
         if self.worksheet is None:
             raise RuntimeError("Chưa chọn worksheet nào")
 
+        start_col = start_col or self._first_box_column()
         protected_col = self._detect_protected_column(start_col)
         if protected_col is None:
             logger.warning("Không nhận ra cột 'Tot QTY', bỏ qua việc chèn cột thùng")
@@ -617,7 +673,7 @@ class ExcelCOMManager:
 
         try:
             with bulk_mode(self.excel_app):
-                template_letter = self._number_to_column_letter(template_col)
+                template_letter = convert_index_to_column_letter(template_col)
 
                 for _ in range(missing):
                     self.worksheet.Columns(template_letter).Copy()
@@ -625,7 +681,7 @@ class ExcelCOMManager:
                     if self.excel_app:
                         self.excel_app.CutCopyMode = False
 
-                last_letter = self._number_to_column_letter(template_col + missing - 1)
+                last_letter = convert_index_to_column_letter(template_col + missing - 1)
                 self.worksheet.Range(
                     f"{template_letter}{start_row}:{last_letter}{end_row}"
                 ).ClearContents()
@@ -656,47 +712,47 @@ class ExcelCOMManager:
 
     def _rebuild_box_start_chain(self, start_col: int, protected_col: int) -> None:
         for col in range(start_col + 1, protected_col):
-            previous_letter = self._number_to_column_letter(col - 1)
+            previous_letter = convert_index_to_column_letter(col - 1)
             self.worksheet.Cells(BOX_START_ROW, col).Formula = (
                 f"={previous_letter}{BOX_END_ROW}+1"
             )
 
-    def _detect_protected_column(self, start_col: int = 7, max_col: int = 52) -> Optional[int]:
+    def find_total_qty_column(self, start_col: Optional[int] = None) -> Optional[int]:
+        return self._detect_protected_column(start_col)
+
+    def _detect_protected_column(self, start_col: Optional[int] = None) -> Optional[int]:
         if self.worksheet is None:
             return None
 
         try:
-            start_col_letter = self._number_to_column_letter(start_col)
-            max_col_letter = self._number_to_column_letter(max_col)
+            start_col = start_col or self._first_box_column()
+            end_col = max(self._last_header_column(), start_col)
+            start_col_letter = convert_index_to_column_letter(start_col)
+            end_col_letter = convert_index_to_column_letter(end_col)
 
-            header_range_str = f"{start_col_letter}14:{max_col_letter}18"
+            header_range_str = f"{start_col_letter}{HEADER_FIRST_ROW}:{end_col_letter}{HEADER_LAST_ROW}"
             header_values = self.worksheet.Range(header_range_str).Value
-            if header_values:
-                for row_idx, row_data in enumerate(header_values):
-                    if row_data:
-                        for col_idx, cell_value in enumerate(row_data):
-                            if cell_value and isinstance(cell_value, str):
-                                cell_lower = cell_value.strip().lower()
-                                if "tot qty" in cell_lower or "total qty" in cell_lower:
-                                    col_num = start_col + col_idx
-                                    col_letter = self._number_to_column_letter(col_num)
-                                    logger.info(f"Tìm thấy Tot QTY header tại {col_letter}{14 + row_idx}")
-                                    return col_num
+            for row_idx, row_data in enumerate(block_values(header_values)):
+                for col_idx, cell_value in enumerate(row_data):
+                    if cell_value and isinstance(cell_value, str):
+                        cell_lower = cell_value.strip().lower()
+                        if any(label in cell_lower for label in TOT_QTY_LABELS):
+                            col_num = start_col + col_idx
+                            col_letter = convert_index_to_column_letter(col_num)
+                            logger.info(f"Tìm thấy Tot QTY header tại {col_letter}{HEADER_FIRST_ROW + row_idx}")
+                            return col_num
 
             start_row = self.config.get_start_row()
-            formula_range_str = f"{start_col_letter}{start_row}:{max_col_letter}{start_row}"
-            formula_range = self.worksheet.Range(formula_range_str)
-            formulas = formula_range.Formula
-            if formulas:
-                row_formulas = formulas[0] if isinstance(formulas[0], tuple) else (formulas,)
-                for col_idx, formula in enumerate(row_formulas):
-                    if formula and isinstance(formula, str) and formula.upper().startswith("=SUM"):
-                        col_num = start_col + col_idx
-                        col_letter = self._number_to_column_letter(col_num)
-                        logger.info(f"Tìm thấy công thức SUM tại {col_letter}{start_row}")
-                        return col_num
+            formula_range_str = f"{start_col_letter}{start_row}:{end_col_letter}{start_row}"
+            formulas = self.worksheet.Range(formula_range_str).Formula
+            for col_idx, formula in enumerate(row_values(formulas)):
+                if formula and isinstance(formula, str) and formula.upper().startswith("=SUM"):
+                    col_num = start_col + col_idx
+                    col_letter = convert_index_to_column_letter(col_num)
+                    logger.info(f"Tìm thấy công thức SUM tại {col_letter}{start_row}")
+                    return col_num
 
-            logger.warning(f"Không tìm thấy cột protected (Tot QTY/SUM) từ cột {start_col} đến {max_col}")
+            logger.warning(f"Không tìm thấy cột protected (Tot QTY/SUM) từ cột {start_col} đến {end_col}")
             return None
 
         except Exception as e:
@@ -705,117 +761,109 @@ class ExcelCOMManager:
 
     def clear_quantity_columns(self, start_row: Optional[int] = None,
                                end_row: Optional[int] = None,
-                               start_col: int = 7,
+                               start_col: Optional[int] = None,
                                end_col: Optional[int] = None) -> int:
         if self.worksheet is None:
             raise RuntimeError("Chưa chọn worksheet nào")
 
         try:
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = False
-                self.excel_app.Calculation = -4135  # xlCalculationManual
+            with bulk_mode(self.excel_app):
+                start_row = start_row or self.config.get_start_row()
+                end_row = end_row or self.detect_end_row()
+                start_col = start_col or self._first_box_column()
 
-            start_row = start_row or self.config.get_start_row()
-            end_row = end_row or self.detect_end_row()
+                if end_col is None:
+                    detected = self.find_total_qty_column(start_col)
+                    if detected is None:
+                        logger.warning("Không tìm thấy cột Tot QTY, không xóa số lượng")
+                        return 0
+                    end_col = detected - 1
 
-            if end_col is None:
-                detected = self._detect_protected_column(start_col)
-                end_col = (detected - 1) if detected else 51
+                if end_col < start_col or end_row < start_row:
+                    logger.info("Không có ô số lượng nào để xóa")
+                    return 0
 
-            start_col_letter = self._number_to_column_letter(start_col)
-            end_col_letter = self._number_to_column_letter(end_col)
-            range_str = f"{start_col_letter}{start_row}:{end_col_letter}{end_row}"
+                start_col_letter = convert_index_to_column_letter(start_col)
+                end_col_letter = convert_index_to_column_letter(end_col)
+                range_str = f"{start_col_letter}{start_row}:{end_col_letter}{end_row}"
 
-            target_range = self.worksheet.Range(range_str)
-            target_range.ClearContents()
+                self.worksheet.Range(range_str).ClearContents()
 
-            num_rows = end_row - start_row + 1
-            num_cols = end_col - start_col + 1
-            cleared_estimate = num_rows * num_cols
+                num_rows = end_row - start_row + 1
+                num_cols = end_col - start_col + 1
+                cleared_estimate = num_rows * num_cols
 
-            logger.info(f"Đã xóa số lượng ({range_str}, ~{cleared_estimate} ô)")
-            return cleared_estimate
+                logger.info(f"Đã xóa số lượng ({range_str}, ~{cleared_estimate} ô)")
+                return cleared_estimate
 
         except Exception as e:
             logger.error(f"Lỗi khi xóa số lượng: {e}")
             raise RuntimeError(f"Không thể xóa số lượng: {str(e)}")
-        finally:
-            if self.excel_app:
-                self.excel_app.Calculation = -4105  # xlCalculationAutomatic
-                self.excel_app.ScreenUpdating = True
 
-    def format_header_row_no_decimal(self, header_row: int = 18, start_col: int = 7) -> int:
+    def _find_header_format_end_column(self, start_col: int) -> Optional[int]:
+        total_qty_col = self.find_total_qty_column(start_col)
+        if total_qty_col is not None:
+            return total_qty_col
+
+        box_columns = scan_box_columns(
+            self.worksheet,
+            start_col=start_col,
+            end_col=max(self._last_header_column(), start_col),
+        )
+        return max(box_columns) if box_columns else None
+
+    def format_header_row_no_decimal(self, header_row: int = CARTON_COUNT_ROW,
+                                     start_col: Optional[int] = None) -> int:
         if self.worksheet is None:
             raise RuntimeError("Chưa chọn worksheet nào")
 
         try:
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = False
+            with bulk_mode(self.excel_app, manual_calculation=False):
+                start_col = start_col or self._first_box_column()
+                end_col = self._find_header_format_end_column(start_col)
+                if end_col is None or end_col < start_col:
+                    logger.warning("Không xác định được cột nào để format header, bỏ qua")
+                    return 0
 
-            end_col = self._detect_protected_column(start_col)
-            if end_col is None:
-                end_col = 51
+                start_col_letter = convert_index_to_column_letter(start_col)
+                end_col_letter = convert_index_to_column_letter(end_col)
+                range_str = f"{start_col_letter}{header_row}:{end_col_letter}{header_row}"
 
-            start_col_letter = self._number_to_column_letter(start_col)
-            end_col_letter = self._number_to_column_letter(end_col)
-            range_str = f"{start_col_letter}{header_row}:{end_col_letter}{header_row}"
+                self.worksheet.Range(range_str).NumberFormat = "0"
 
-            self.worksheet.Range(range_str).NumberFormat = "0"
-
-            formatted_cols = end_col - start_col + 1
-            logger.info(f"Đã format {range_str} về số nguyên ({formatted_cols} cột)")
-            return formatted_cols
+                formatted_cols = end_col - start_col + 1
+                logger.info(f"Đã format {range_str} về số nguyên ({formatted_cols} cột)")
+                return formatted_cols
 
         except Exception as e:
             logger.error(f"Lỗi khi format header row: {e}")
             raise RuntimeError(f"Không thể format header row: {str(e)}")
-        finally:
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = True
-
-    def _column_letter_to_number(self, column: str) -> int:
-        return convert_column_letter_to_index(column)
-
-    def _number_to_column_letter(self, col_num: int) -> str:
-        return convert_index_to_column_letter(col_num)
 
     def _cleanup_on_error(self) -> None:
-        try:
-            if self.workbook:
-                self.workbook.Close(SaveChanges=False)
-        except Exception:
-            pass
-        
-        try:
-            if self.excel_app:
-                self.excel_app.Quit()
-        except Exception:
-            pass
-        
         self.workbook = None
         self.worksheet = None
         self.excel_app = None
-    
+
     def detach(self, save_changes: bool = False) -> None:
-        try:
-            if self.workbook:
-                if save_changes:
-                    self.workbook.Save()
-                    logger.info("Đã lưu workbook")
+        workbook = self.workbook
+        self.workbook = None
+        self.worksheet = None
+        self.excel_app = None
+        self._invalidate_sheet_names_cache()
 
-                self.workbook = None
-                self.worksheet = None
-                logger.info("Đã detach khỏi workbook (Excel vẫn mở)")
+        if workbook is None:
+            logger.info("Đã detach khỏi Excel Application (Excel vẫn chạy)")
+            return
 
-            if self.excel_app:
-                self.excel_app = None
-                logger.info("Đã detach khỏi Excel Application (Excel vẫn chạy)")
+        if save_changes:
+            try:
+                workbook.Save()
+                logger.info("Đã lưu workbook")
+            except Exception as e:
+                logger.error(f"Lỗi khi lưu workbook lúc detach: {e}")
+                raise RuntimeError(f"Không lưu được file Excel: {str(e)}")
 
-        except Exception as e:
-            logger.error(f"Lỗi khi detach COM objects: {e}")
-            self.workbook = None
-            self.worksheet = None
-            self.excel_app = None
+        logger.info("Đã detach khỏi workbook (Excel vẫn mở)")
 
     def close(self, save_changes: bool = False) -> None:
         try:

@@ -18,6 +18,7 @@ public sealed class RpcClient : IAsyncDisposable
 
     private readonly IRpcTransport _transport;
     private readonly TimeSpan _timeout;
+    private readonly HashSet<string> _longRunning;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly CancellationTokenSource _shutdown = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -26,10 +27,14 @@ public sealed class RpcClient : IAsyncDisposable
     private long _nextId;
     private volatile bool _dead;
 
-    public RpcClient(IRpcTransport transport, TimeSpan? timeout = null)
+    public RpcClient(
+        IRpcTransport transport,
+        TimeSpan? timeout = null,
+        IReadOnlyCollection<string>? longRunningMethods = null)
     {
         _transport = transport;
         _timeout = timeout ?? TimeSpan.FromSeconds(120);
+        _longRunning = new HashSet<string>(longRunningMethods ?? Array.Empty<string>());
         _readerLoop = Task.Run(ReadLoopAsync);
     }
 
@@ -67,23 +72,37 @@ public sealed class RpcClient : IAsyncDisposable
                 _sendLock.Release();
             }
 
-            var completed = await Task.WhenAny(waiter.Task, Task.Delay(_timeout, cancellationToken))
-                .ConfigureAwait(false);
-
-            if (completed != waiter.Task)
-            {
-                throw new RpcException(
-                    "TIMEOUT",
-                    $"Lệnh '{method}' không phản hồi sau {_timeout.TotalSeconds:0} giây.");
-            }
-
-            var result = await waiter.Task.ConfigureAwait(false);
+            var result = _longRunning.Contains(method)
+                ? await waiter.Task.WaitAsync(cancellationToken).ConfigureAwait(false)
+                : await WaitWithTimeoutAsync(method, waiter.Task, cancellationToken)
+                    .ConfigureAwait(false);
             return Deserialize<T>(result);
         }
         finally
         {
             _pending.TryRemove(id, out _);
         }
+    }
+
+    private async Task<JsonElement> WaitWithTimeoutAsync(
+        string method,
+        Task<JsonElement> waiter,
+        CancellationToken cancellationToken)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var delay = Task.Delay(_timeout, timeoutCts.Token);
+
+        var completed = await Task.WhenAny(waiter, delay).ConfigureAwait(false);
+        if (completed != waiter)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new RpcException(
+                "TIMEOUT",
+                $"Lệnh '{method}' không phản hồi sau {_timeout.TotalSeconds:0} giây.");
+        }
+
+        timeoutCts.Cancel();
+        return await waiter.ConfigureAwait(false);
     }
 
     private static T Deserialize<T>(JsonElement result)

@@ -2,6 +2,8 @@ namespace ExcelController.UI;
 
 public sealed class BusyGate
 {
+    private static readonly TimeSpan WaitPoll = TimeSpan.FromMilliseconds(25);
+
     private int _busy;
     private long _generation;
 
@@ -12,6 +14,21 @@ public sealed class BusyGate
     public IDisposable? TryEnter() => Acquire(announce: true);
 
     public IDisposable? TryEnterQuiet() => Acquire(announce: false);
+
+    public async Task<IDisposable?> WaitEnterAsync(TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            var lease = TryEnter();
+            if (lease is not null) return lease;
+
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero) return null;
+
+            await Task.Delay(remaining < WaitPoll ? remaining : WaitPoll);
+        }
+    }
 
     private IDisposable? Acquire(bool announce)
     {

@@ -56,4 +56,34 @@ Date: 2026-12-01 · Status: Active · Scope: ui-csharp (SizeListSection, MainFor
 Why: COM chỉ chạy một lệnh một lúc nên một gate là đủ; việc nền (poll 3s, tóm tắt thùng 300 ms, lưu tự động 10s) không được làm nháy form nên không announce, và không được mất lượt nên hẹn lại (tóm tắt: khởi động lại timer; lưu: 1 giây). Vì có hẹn lại, số chưa lưu phải bị bỏ ngay khi ngữ cảnh đổi (mở file, đổi sheet, bắt đầu nhập PDF, đóng file) chứ không chờ tải lại xong; không so theo tên sheet vì đổi tên sheet không đổi ngữ cảnh.
 Rejected: gate riêng cho việc nền (hai lệnh COM chen nhau); hàng đợi lệnh (phức tạp hơn nhu cầu); bỏ lượt khi bận như trước (mất lần lưu — BACKLOG audit).
 
+### D-010 Ô số lượng để trống trên UI = xóa ô đó trong Excel
+Date: 2026-12-02 · Status: Active · Scope: quantity-service, quantity-writer, ui-csharp (SizeListSection) · From: F-014
+Why: UI là nơi người dùng nhập; số còn sót trong Excel sau khi xóa trên UI là sai số âm thầm. Chỉ áp dụng cho size đã tick; chữ không phải số thì để nguyên ô.
+Rejected: giữ nguyên ô (lỗi cũ); hỏi xác nhận mỗi lần xóa (trái D-008).
+
+### D-011 Không tìm thấy cột "Tot QTY" thì không xóa gì và báo cảnh báo, không đoán cột
+Date: 2026-12-02 · Status: Active · Scope: com-manager, excel-session (prepare_copied_sheet) · From: F-014
+Why: xóa mù tới cột 51 có thể phá công thức; `clear_quantity_columns` trả 0 và lệnh trả `warning` để UI hiện qua `UiMessage.Warn`.
+Rejected: giữ mặc định cột 51.
+
+### D-012 App không bao giờ `Close` / `Quit` thứ nó không tạo trong luồng mở file
+Date: 2026-12-02 · Status: Active · Scope: com-manager · From: F-014
+Why: app bám vào Excel đang chạy của người dùng (KNOWLEDGE [run]); file đang mở thì dùng lại workbook đó, mở lỗi chỉ bỏ tham chiếu.
+Rejected: đóng file cũ có lưu (người dùng không yêu cầu lưu); `Quit()` khi lỗi (đóng luôn file khác của người dùng).
+
+### D-013 Phạm vi dòng dữ liệu tính theo cột size, không theo cột A
+Date: 2026-12-02 · Status: Active · Scope: com-manager, po-color, quantity-writer, duplicates · From: F-014
+Why: mỗi dòng dữ liệu là một size; cột A (PO) có thể trống trên sheet mới. Dòng "TOT QTY" có nhãn ở cột E nên không bị phủ.
+Rejected: giữ cột A.
+
+### D-014 Thao tác người dùng nhiều bước chờ gate tối đa 15 s; hết hạn thì nêu rõ bước chưa làm (bổ sung D-009)
+Date: 2026-12-02 · Status: Active · Scope: ui-csharp (BusyGate, SectionBase, SheetSection, MainForm) · From: F-014
+Why: bỏ lượt im lặng khi poll đang giữ gate làm copy sheet thiếu bước xóa số và thoát app mất số vừa gõ. Việc nền vẫn theo D-009. Một bước lỗi không được kéo theo bỏ bước sau (đổi tên lỗi vẫn xóa số); lưu trước khi thoát lỗi thì hỏi "Vẫn đóng ứng dụng?" và cho hủy.
+Rejected: hàng đợi lệnh (phức tạp hơn nhu cầu); chờ vô hạn (treo UI khi Excel bận).
+
+### D-015 Lệnh RPC không có UI gọi thì xóa, không giữ "phòng khi cần"
+Date: 2026-12-02 · Status: Active · Scope: command-registry, excel-session, quantity-service · From: F-014
+Why: 21 lệnh chết kéo theo ~40% `quantity_service` và cả nhánh đọc số hiện tại; code còn trong git. `BackendContractTests` giờ so đúng tập lệnh UI gọi với `COMMANDS` (trừ `session.close`, `session.detach`).
+Rejected: giữ và đánh dấu deprecated.
+
 Các spec thiết kế cũ khác nằm ở `docs/superpowers/specs/` (13 file, 2026-03-28 → 2026-07-28); chưa được đọc để rút quyết định.

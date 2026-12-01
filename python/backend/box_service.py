@@ -2,6 +2,7 @@ import logging
 from typing import Any, Callable, Dict, List, Optional
 
 from backend.errors import RpcError
+from excel_automation.com.com_state import bulk_mode
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ EXPORT_STEPS = [
 ]
 
 MAX_MISSING_SHOWN = 10
+CLIPBOARD_FAILED_MESSAGE = "⚠ Chưa copy được danh sách vào clipboard, hãy copy thủ công từ sheet mới."
 
 ProgressCallback = Callable[[int, int, str], None]
 
@@ -53,12 +55,7 @@ class BoxExportSession:
         self.box_ranges_dict: Optional[Dict[str, Any]] = None
         self.result: Any = None
         self.new_sheet: Any = None
-
-    def _restore_screen_updating(self) -> None:
-        try:
-            self.excel_app.ScreenUpdating = True
-        except Exception:
-            pass
+        self.clipboard_copied = True
 
     def _drop_new_sheet(self) -> None:
         try:
@@ -82,58 +79,57 @@ class BoxExportSession:
 
         step = start_from
         try:
-            if start_from <= 0:
-                step = 0
-                report(0)
-                self.excel_app.ScreenUpdating = False
-                self.box_ranges_dict = self.manager.step_read_box_ranges(
-                    self.worksheet, self.selected_sizes
-                )
-
-            if start_from <= 1:
-                step = 1
-                report(1)
-                self.result = self.manager.step_analyze_and_build_result(
-                    self.workbook,
-                    self.worksheet,
-                    self.selected_sizes,
-                    self.box_ranges_dict,
-                    self.items_per_box,
-                )
-
-                if not self.result.success:
-                    self._restore_screen_updating()
-                    raise RpcError(
-                        "EXPORT_FAILED",
-                        f"Không thể xuất danh sách thùng:\n\n{self.result.error_message}",
+            with bulk_mode(self.excel_app, manual_calculation=False):
+                if start_from <= 0:
+                    step = 0
+                    report(0)
+                    self.box_ranges_dict = self.manager.step_read_box_ranges(
+                        self.worksheet, self.selected_sizes
                     )
 
-            if start_from <= 2:
-                step = 2
-                report(2)
-                self.new_sheet = self.manager.create_new_sheet(self.workbook, self.worksheet)
+                if start_from <= 1:
+                    step = 1
+                    report(1)
+                    self.result = self.manager.step_analyze_and_build_result(
+                        self.workbook,
+                        self.worksheet,
+                        self.selected_sizes,
+                        self.box_ranges_dict,
+                        self.items_per_box,
+                    )
 
-            if start_from <= 3:
-                step = 3
-                report(3)
-                paste_success = self.manager.paste_and_format_to_excel(
-                    self.workbook,
-                    self.worksheet,
-                    self.result.box_ranges,
-                    self.new_sheet,
-                    "A",
-                    1,
-                    self.items_per_box,
-                )
-                if not paste_success:
-                    raise RuntimeError("Không thể ghi dữ liệu vào sheet mới")
+                    if not self.result.success:
+                        raise RpcError(
+                            "EXPORT_FAILED",
+                            f"Không thể xuất danh sách thùng:\n\n{self.result.error_message}",
+                        )
 
-            if start_from <= 4:
-                step = 4
-                report(4)
-                self.manager.copy_to_clipboard(self.result.text)
+                if start_from <= 2:
+                    step = 2
+                    report(2)
+                    self.new_sheet = self.manager.create_new_sheet(self.workbook, self.worksheet)
 
-            self._restore_screen_updating()
+                if start_from <= 3:
+                    step = 3
+                    report(3)
+                    paste_success = self.manager.paste_and_format_to_excel(
+                        self.workbook,
+                        self.worksheet,
+                        self.result.box_ranges,
+                        self.new_sheet,
+                        "A",
+                        1,
+                        self.items_per_box,
+                    )
+                    if not paste_success:
+                        raise RuntimeError("Không thể ghi dữ liệu vào sheet mới")
+
+                if start_from <= 4:
+                    step = 4
+                    report(4)
+                    self.clipboard_copied = bool(
+                        self.manager.copy_to_clipboard(self.result.text)
+                    )
 
             step = 5
             report(5)
@@ -142,7 +138,6 @@ class BoxExportSession:
         except RpcError:
             raise
         except Exception as error:
-            self._restore_screen_updating()
             retry_from = step
             if step == 3 and self.new_sheet is not None:
                 retry_from = 2
@@ -158,16 +153,20 @@ class BoxExportSession:
 
         logger.info("Xuất danh sách thùng thành công: %s", summary)
 
+        message = (
+            f"{summary}\n\n"
+            f"Danh sách thùng đã được xuất vào sheet mới: {sheet_name}\n"
+            f"Tất cả nội dung đã được căn giữa tự động.\n\n"
+            f"{validation_msg}"
+        )
+        if not self.clipboard_copied:
+            message += f"\n\n{CLIPBOARD_FAILED_MESSAGE}"
+
         return {
             "status": summary,
             "sheet_name": sheet_name,
             "is_complete": is_complete,
             "max_box": max_box,
             "missing": list(missing),
-            "message": (
-                f"{summary}\n\n"
-                f"Danh sách thùng đã được xuất vào sheet mới: {sheet_name}\n"
-                f"Tất cả nội dung đã được căn giữa tự động.\n\n"
-                f"{validation_msg}"
-            ),
+            "message": message,
         }

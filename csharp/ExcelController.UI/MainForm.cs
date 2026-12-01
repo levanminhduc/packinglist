@@ -275,7 +275,31 @@ public sealed class MainForm : Form
         SaveGeometry();
         SetStatus("Đang nhả workbook (Excel vẫn mở)...");
 
-        await _backend.ShutdownAsync(saveChanges);
+        if (saveChanges && !await _sizeSection.FlushPendingEditsAsync())
+        {
+            var closeAnyway = UiMessage.Confirm(this,
+                "Số lượng vừa nhập CHƯA được ghi vào Excel " +
+                "(ứng dụng đang bận hoặc việc lưu bị lỗi - xem thanh trạng thái).\n\n" +
+                "Nếu đóng ngay, các số lượng đó sẽ mất.\n\n" +
+                "Vẫn đóng ứng dụng?");
+
+            if (!closeAnyway)
+            {
+                _shuttingDown = false;
+                _pollTimer.Start();
+                _sizeSection.ResumeAutoSave();
+                SetStatus("Đã hủy đóng ứng dụng - số lượng vừa nhập chưa được ghi vào Excel");
+                return;
+            }
+        }
+
+        var saveError = await _backend.ShutdownAsync(saveChanges);
+        if (saveChanges && saveError is not null)
+        {
+            UiMessage.Warn(this,
+                "File Excel CHƯA được lưu và vẫn đang mở trong Excel.\n\n" + saveError);
+        }
+
         await _backend.DisposeAsync();
 
         Close();

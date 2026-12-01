@@ -23,9 +23,7 @@ public static class UiError
     public static void Show(IWin32Window owner, RpcException error)
     {
         var isWarning = error.Code is "NO_WORKBOOK" or "NO_SIZE_SELECTED"
-            or "NO_QUANTITY_ENTERED" or "LAYOUT_NOT_SCANNED"
-            or "INVALID_PO" or "INVALID_COLOR"
-            or "OUT_OF_RANGE" or "NOT_A_NUMBER";
+            or "INVALID_SHEET_NAME";
 
         if (isWarning) UiMessage.Warn(owner, error.Message);
         else UiMessage.Error(owner, error.Message);

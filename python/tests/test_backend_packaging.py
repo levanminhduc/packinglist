@@ -86,7 +86,6 @@ class TestBackendSpec(unittest.TestCase):
             "backend.session.workbook",
             "backend.session.sizes",
             "backend.session.quantity",
-            "backend.session.po_color",
             "backend.session.box",
             "backend.session.pdf",
             "backend.session.config",

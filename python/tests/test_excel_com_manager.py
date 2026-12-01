@@ -6,28 +6,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from excel_automation.com.excel_com_manager import ExcelCOMManager
+from excel_automation.sheet_utils import convert_column_letter_to_index, convert_index_to_column_letter
 
 
 class TestNumberToColumnLetter(unittest.TestCase):
 
-    def setUp(self):
-        with patch.object(ExcelCOMManager, '__init__', lambda self, *a, **kw: None):
-            self.manager = ExcelCOMManager()
-
     def test_single_letter_columns(self):
-        self.assertEqual(self.manager._number_to_column_letter(1), "A")
-        self.assertEqual(self.manager._number_to_column_letter(7), "G")
-        self.assertEqual(self.manager._number_to_column_letter(26), "Z")
+        self.assertEqual(convert_index_to_column_letter(1), "A")
+        self.assertEqual(convert_index_to_column_letter(7), "G")
+        self.assertEqual(convert_index_to_column_letter(26), "Z")
 
     def test_double_letter_columns(self):
-        self.assertEqual(self.manager._number_to_column_letter(27), "AA")
-        self.assertEqual(self.manager._number_to_column_letter(39), "AM")
+        self.assertEqual(convert_index_to_column_letter(27), "AA")
+        self.assertEqual(convert_index_to_column_letter(39), "AM")
 
     def test_column_letter_roundtrip(self):
-        self.manager._column_letter_to_number = ExcelCOMManager._column_letter_to_number.__get__(self.manager)
         for col_num in [1, 7, 26, 27, 39]:
-            letter = self.manager._number_to_column_letter(col_num)
-            result = self.manager._column_letter_to_number(letter)
+            letter = convert_index_to_column_letter(col_num)
+            result = convert_column_letter_to_index(letter)
             self.assertEqual(result, col_num)
 
 
@@ -37,6 +33,7 @@ class TestClearQuantityColumnsBulk(unittest.TestCase):
         with patch.object(ExcelCOMManager, '__init__', lambda self, *a, **kw: None):
             self.manager = ExcelCOMManager()
             self.manager.config = MagicMock()
+            self.manager.config.get_column.return_value = "F"
             self.manager.config.get_start_row.return_value = 19
             self.manager.excel_app = MagicMock()
             self.screen_updating_mock = PropertyMock()
@@ -83,11 +80,12 @@ class TestClearQuantityColumnsBulk(unittest.TestCase):
         self.manager.worksheet.Range.assert_called_once_with("G19:M59")
         self.manager.worksheet.Range.return_value.ClearContents.assert_called_once()
 
-    def test_fallback_to_51_when_protected_col_not_found(self):
+    def test_clears_nothing_when_protected_col_not_found(self):
         with patch.object(self.manager, '_detect_protected_column', return_value=None):
-            self.manager.clear_quantity_columns(start_row=19, end_row=59)
+            result = self.manager.clear_quantity_columns(start_row=19, end_row=59)
 
-        self.manager.worksheet.Range.assert_called_once_with("G19:AY59")
+        self.assertEqual(result, 0)
+        self.manager.worksheet.Range.assert_not_called()
 
     def test_explicit_end_col_skips_detect(self):
         with patch.object(self.manager, '_detect_protected_column') as mock_detect:
@@ -134,8 +132,6 @@ class TestScanSizesBulk(unittest.TestCase):
             self.manager.config.get_column.return_value = "F"
             self.manager.config.get_start_row.return_value = 19
             self.manager.worksheet = MagicMock()
-
-        self.manager._column_letter_to_number = ExcelCOMManager._column_letter_to_number.__get__(self.manager)
 
     def test_reads_range_in_single_call(self):
         self.manager.worksheet.Range.return_value.Value = (
@@ -201,6 +197,7 @@ class TestDetectProtectedColumn(unittest.TestCase):
             self.manager = ExcelCOMManager()
             self.manager.worksheet = MagicMock()
             self.manager.config = MagicMock()
+            self.manager.config.get_column.return_value = "F"
             self.manager.config.get_start_row.return_value = 19
 
     def _make_header_rows(self, num_cols: int, tot_qty_col_idx: int = None, text: str = "Tot QTY"):
@@ -313,7 +310,7 @@ class SpyWorksheet:
 def box_chain_formulas(first_box_col=7, last_box_col=12, row=15):
     formulas = {(row, first_box_col): 1}
     for col in range(first_box_col + 1, last_box_col + 1):
-        previous = ExcelCOMManager._number_to_column_letter(None, col - 1)
+        previous = convert_index_to_column_letter(col - 1)
         formulas[(row, col)] = f"={previous}16+1"
     return formulas
 
@@ -324,6 +321,7 @@ class TestEnsureBoxColumns(unittest.TestCase):
         with patch.object(ExcelCOMManager, '__init__', lambda self, *a, **kw: None):
             self.manager = ExcelCOMManager()
             self.manager.config = MagicMock()
+            self.manager.config.get_column.return_value = "F"
             self.manager.config.get_start_row.return_value = 19
             self.manager.excel_app = MagicMock()
             self.manager.worksheet = SpyWorksheet(box_chain_formulas())

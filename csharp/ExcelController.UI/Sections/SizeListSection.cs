@@ -8,6 +8,7 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
     private const int AutoSaveDelayMs = 10000;
     private const int AutoSaveRetryMs = 1000;
     private const int SummaryDelayMs = 300;
+    private static readonly TimeSpan FlushWait = TimeSpan.FromSeconds(15);
     private const int Columns = 5;
     private const int CellHeight = 32;
 
@@ -372,6 +373,37 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
             return;
         }
 
+        await SaveCoreAsync(retryOnError: true);
+    }
+
+    public async Task<bool> FlushPendingEditsAsync()
+    {
+        _autoSaveTimer.Stop();
+        if (!State.HasWorkbook || !_dirty) return true;
+
+        if (_editFile != State.FilePath)
+        {
+            ResetPendingWork();
+            return true;
+        }
+
+        using var lease = await Gate.WaitEnterAsync(FlushWait);
+        if (lease is null) return false;
+
+        return await SaveCoreAsync(retryOnError: false);
+    }
+
+    public void ResumeAutoSave()
+    {
+        if (!_dirty) return;
+
+        _autoSaveTimer.Stop();
+        _autoSaveTimer.Interval = AutoSaveDelayMs;
+        _autoSaveTimer.Start();
+    }
+
+    private async Task<bool> SaveCoreAsync(bool retryOnError)
+    {
         var version = _editVersion;
         ShowSaveState("Đang lưu...", UiTheme.Muted);
 
@@ -385,16 +417,24 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
 
             if (result.status is not null) SetStatus(result.status);
             ShowSaveOutcome(result, version);
+            return version == _editVersion && (result.saved || result.status is null);
         }
         catch (RpcException error)
         {
-            ShowSaveState("Lưu tự động lỗi - sẽ thử lại", UiTheme.Danger);
             SetStatus($"Lưu tự động lỗi: {error.Message}");
+            if (!retryOnError)
+            {
+                ShowSaveState("Lưu lỗi - chưa lưu", UiTheme.Danger);
+                return false;
+            }
+
+            ShowSaveState("Lưu tự động lỗi - sẽ thử lại", UiTheme.Danger);
             if (version == _editVersion)
             {
                 _autoSaveTimer.Interval = AutoSaveDelayMs;
                 _autoSaveTimer.Start();
             }
+            return false;
         }
     }
 

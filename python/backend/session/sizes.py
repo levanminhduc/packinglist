@@ -29,28 +29,6 @@ class SizeCommands:
         self.size_column_scan_ok = layout["scan_ok"]
         return layout
 
-    def hide_rows(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        manager = self.manager
-        with self.bulk(), self.domain_errors():
-            hidden_count = manager.hide_rows_realtime(params["selected_sizes"])
-        return {"hidden_count": hidden_count}
-
-    def show_all(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        manager = self.manager
-        with self.bulk(), self.domain_errors():
-            manager.show_all_rows()
-        return {"shown": True}
-
-    def insert_missing_rows(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        sizes = params.get("sizes") or []
-        if not sizes:
-            return {"inserted": []}
-
-        manager = self.manager
-        with self.bulk(), self.domain_errors():
-            inserted = manager.insert_missing_size_rows(sizes)
-        return {"inserted": [[size, row] for size, row in inserted]}
-
     def detect_duplicates(self, params: Dict[str, Any]) -> Dict[str, Any]:
         detector = self._detector_factory(self.manager)
         with self.domain_errors():

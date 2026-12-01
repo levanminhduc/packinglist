@@ -6,15 +6,6 @@ from backend.box_service import BoxExportSession
 
 class BoxCommands:
 
-    def read_box_ranges(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        manager = self.manager
-        export_manager = self._export_manager_factory(self.config)
-        with self.domain_errors():
-            ranges = export_manager.step_read_box_ranges(
-                manager.worksheet, params["selected_sizes"]
-            )
-        return {"box_ranges": {size: list(rows) for size, rows in ranges.items()}}
-
     def export_box_list(
         self,
         params: Dict[str, Any],

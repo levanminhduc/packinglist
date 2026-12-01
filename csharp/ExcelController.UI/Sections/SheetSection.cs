@@ -123,7 +123,7 @@ public sealed class SheetSection : SectionBase
         if (!RequireWorkbook()) return;
 
         CopySheetResult? copied = null;
-        await RunGuardedAsync(async () =>
+        await RunGuardedWaitAsync("sao chép sheet", async () =>
         {
             copied = await Context.Backend.Client.CallAsync<CopySheetResult>(
                 "session.copy_sheet", new { sheet_name = State.CurrentSheet });
@@ -133,6 +133,7 @@ public sealed class SheetSection : SectionBase
         if (copied is null) return;
 
         var sheetName = copied.new_sheet_name;
+        var notDone = new List<string>();
 
         using (var dialog = new Dialogs.SheetRenameDialog(sheetName, State.SheetNames))
         {
@@ -146,20 +147,19 @@ public sealed class SheetSection : SectionBase
             if (!dialog.NewName.Equals(sheetName, StringComparison.Ordinal))
             {
                 var renamedTo = dialog.NewName;
-                var renamed = false;
-                await RunGuardedAsync(async () =>
+                var renamed = await RunGuardedWaitAsync("đổi tên sheet mới", async () =>
                 {
                     var result = await Context.Backend.Client.CallAsync<SheetListResult>(
                         "session.rename_sheet",
                         new { old_name = sheetName, new_name = renamedTo });
                     State.SetSheetNames(result.sheet_names);
-                    renamed = true;
                 });
                 if (renamed) sheetName = renamedTo;
+                else notDone.Add($"đổi tên sheet mới (vẫn giữ tên '{sheetName}')");
             }
         }
 
-        await RunGuardedAsync(async () =>
+        var preparedOk = await RunGuardedWaitAsync("xóa số lượng trên sheet mới", async () =>
         {
             var prepared = await Context.Backend.Client.CallAsync<PrepareCopiedSheetResult>(
                 "session.prepare_copied_sheet", new { sheet_name = sheetName });
@@ -171,8 +171,19 @@ public sealed class SheetSection : SectionBase
             if (SheetCopied is not null) await SheetCopied(sheetName);
             if (Context.SheetChanged is not null) await Context.SheetChanged();
 
-            SetStatus($"Đã sao chép sang '{sheetName}' | Xóa {prepared.cleared_count} ô số lượng");
+            SetStatus(string.IsNullOrWhiteSpace(prepared.warning)
+                ? $"Đã sao chép sang '{sheetName}' | Xóa {prepared.cleared_count} ô số lượng"
+                : prepared.warning);
         });
+
+        if (!preparedOk) notDone.Add("xóa số lượng trên sheet mới");
+
+        if (notDone.Count == 0) return;
+
+        SetStatus($"Đã tạo sheet '{sheetName}' - chưa làm: {string.Join("; ", notDone)}");
+        UiMessage.Warn(this,
+            $"Đã tạo sheet '{sheetName}' nhưng còn bước chưa làm:\n\n- "
+            + string.Join("\n- ", notDone));
     }
 
     private async Task RenameSheetAsync()

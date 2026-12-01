@@ -5,6 +5,7 @@ from typing import Any, Callable, Dict, Iterator, Optional
 from backend.box_service import BoxExportSession
 from backend.pdf_service import PdfImportSession
 from backend.errors import RpcError
+from excel_automation.com.com_state import bulk_mode
 from excel_automation.box.box_list_export_config import BoxListExportConfig
 from excel_automation.box.box_list_export_manager import BoxListExportManager
 from excel_automation.po_color.color_code_update_manager import ColorCodeUpdateManager
@@ -53,7 +54,6 @@ class SessionCore:
         self._manager: Optional[Any] = None
         self.size_column_map: Dict[str, Any] = {}
         self.size_column_scan_ok: bool = True
-        self.allocation_result: Any = None
         self.items_per_box: Optional[int] = None
         self._box_export: Optional[BoxExportSession] = None
         self._pdf_import: Optional[PdfImportSession] = None
@@ -75,15 +75,8 @@ class SessionCore:
 
     @contextmanager
     def bulk(self) -> Iterator[None]:
-        excel_app = self.manager.excel_app
-        excel_app.ScreenUpdating = False
-        try:
+        with bulk_mode(self.manager.excel_app, manual_calculation=False):
             yield
-        finally:
-            try:
-                excel_app.ScreenUpdating = True
-            except Exception:
-                logger.warning("Không bật lại được ScreenUpdating")
 
     @staticmethod
     @contextmanager

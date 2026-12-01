@@ -201,6 +201,30 @@ class TestServeLoop(unittest.TestCase):
 
         self.assertEqual(second, {"jsonrpc": "2.0", "id": 2, "result": "pong"})
 
+    def test_broken_header_with_a_body_then_a_valid_frame_answers_the_valid_request(self):
+        orphan_body = b'{"jsonrpc":"2.0","id":1,"method":"ping"}'
+        instream = io.BytesIO(
+            b"Content-Type: x\r\n\r\n" + orphan_body
+            + framed(
+                b'{"jsonrpc":"2.0","id":2,"method":"ping"}',
+                b'{"jsonrpc":"2.0","id":3,"method":"ping"}',
+            ).getvalue()
+        )
+        outstream = io.BytesIO()
+
+        serve(instream, outstream, {"ping": lambda params, progress: "pong"})
+
+        outstream.seek(0)
+        first = read_message(outstream)
+        second = read_message(outstream)
+        third = read_message(outstream)
+
+        self.assertIsNone(first["id"])
+        self.assertEqual(first["error"]["code"], -32700)
+        self.assertEqual(second, {"jsonrpc": "2.0", "id": 2, "result": "pong"})
+        self.assertEqual(third, {"jsonrpc": "2.0", "id": 3, "result": "pong"})
+        self.assertIsNone(read_message(outstream))
+
     def test_unknown_method_answers_method_not_found(self):
         instream = framed(b'{"jsonrpc":"2.0","id":3,"method":"khong.ton.tai"}')
         outstream = io.BytesIO()

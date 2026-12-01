@@ -31,23 +31,32 @@ class TestCommandNames(unittest.TestCase):
         names = set(command_names())
 
         for expected in [
-            "session.open_file", "session.get_sheet_names", "session.switch_sheet",
+            "session.open_file", "session.switch_sheet",
             "session.reload_sheets", "session.copy_sheet", "session.rename_sheet",
-            "session.close", "session.poll", "session.get_header_info",
-            "size.scan", "size.get_column_map", "size.hide_rows", "size.show_all",
+            "session.prepare_copied_sheet", "session.close", "session.detach",
+            "session.poll", "session.get_header_info",
+            "size.scan", "size.get_column_map",
             "size.detect_duplicates", "size.delete_duplicate_rows",
-            "size.insert_missing_rows",
-            "quantity.read_current", "quantity.validate", "quantity.write",
-            "quantity.read_items_per_box", "quantity.read_total_qty",
-            "quantity.compute_summary", "quantity.allocate",
-            "quantity.auto_save", "quantity.write_dialog",
-            "po.get_current", "po.update", "po.validate",
-            "color.get_current", "color.update", "color.validate",
-            "box.read_ranges", "box.export",
-            "pdf.parse", "pdf.extract_text", "pdf.check_ocr", "pdf.apply_import",
-            "config.get", "config.set",
+            "quantity.read_items_per_box", "quantity.allocate", "quantity.auto_save",
+            "box.export",
+            "pdf.parse", "pdf.apply_import",
+            "config.get", "config.set", "config.get_last_dir", "config.save_last_dir",
         ]:
             self.assertIn(expected, names)
+
+    def test_the_commands_nobody_calls_are_gone(self):
+        names = set(command_names())
+
+        for removed in [
+            "session.get_sheet_names", "size.hide_rows", "size.show_all",
+            "size.insert_missing_rows", "quantity.read_current", "quantity.validate",
+            "quantity.write", "quantity.write_dialog", "quantity.read_total_qty",
+            "quantity.compute_summary", "po.get_current", "po.update", "po.validate",
+            "color.get_current", "color.update", "color.validate", "box.read_ranges",
+            "pdf.extract_text", "pdf.check_ocr", "config.get_dialog_geometry",
+            "config.save_dialog_geometry",
+        ]:
+            self.assertNotIn(removed, names)
 
     def test_no_command_collides_with_a_sidecar_method(self):
         self.assertEqual(set(command_names()) & DIRECT_METHODS, set())
@@ -60,13 +69,13 @@ class TestHandlerWiring(unittest.TestCase):
         self.handlers = build_handlers(self.session)
 
     def test_a_command_reaches_the_session_method_behind_it(self):
-        self.handlers["size.hide_rows"]({"selected_sizes": ["038"]}, lambda *a: None)
+        self.handlers["size.get_column_map"]({"available_sizes": ["038"]}, lambda *a: None)
 
-        self.assertEqual(self.session.calls[0][0], "hide_rows")
-        self.assertEqual(self.session.calls[0][1], {"selected_sizes": ["038"]})
+        self.assertEqual(self.session.calls[0][0], "get_column_map")
+        self.assertEqual(self.session.calls[0][1], {"available_sizes": ["038"]})
 
     def test_an_ordinary_command_is_not_handed_a_progress_channel(self):
-        self.handlers["size.hide_rows"]({}, lambda *a: None)
+        self.handlers["size.get_column_map"]({}, lambda *a: None)
 
         self.assertEqual(self.session.calls[0][2], {})
 
@@ -108,7 +117,7 @@ class TestHandlerWiring(unittest.TestCase):
 
         result = build_handlers(session)["sidecar.shutdown"]({}, None)
 
-        self.assertEqual(result, {"shutdown": True})
+        self.assertEqual(result["shutdown"], True)
 
 
 if __name__ == "__main__":

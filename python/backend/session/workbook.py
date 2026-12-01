@@ -3,8 +3,14 @@ from pathlib import Path
 from typing import Any, Dict
 
 from backend.errors import RpcError
+from excel_automation.com.excel_com_manager import InvalidSheetNameError
 
 logger = logging.getLogger(__name__)
+
+TOT_QTY_MISSING_WARNING = (
+    "Không tìm thấy cột Tot QTY trên sheet này nên chưa xóa số lượng cũ. "
+    "Hãy kiểm tra và xóa tay trong Excel."
+)
 
 
 class WorkbookCommands:
@@ -17,20 +23,18 @@ class WorkbookCommands:
         with self.domain_errors():
             self._manager.open_excel_file(path)
 
+        self._box_export = None
+        self._pdf_import = None
+        self.size_column_map = {}
+        self.size_column_scan_ok = True
+        self.items_per_box = None
+
         return {
             "file_path": path,
             "file_name": Path(path).name,
             "sheet_names": self._manager.get_sheet_names(),
             "current_sheet": self._manager.current_sheet,
         }
-
-    def get_sheet_names(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        manager = self.manager
-        with self.domain_errors():
-            return {
-                "sheet_names": manager.get_sheet_names(),
-                "current_sheet": manager.current_sheet,
-            }
 
     def switch_sheet(self, params: Dict[str, Any]) -> Dict[str, Any]:
         manager = self.manager
@@ -39,7 +43,12 @@ class WorkbookCommands:
         return {"current_sheet": manager.current_sheet}
 
     def reload_sheets(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        return self.get_sheet_names(params)
+        manager = self.manager
+        with self.domain_errors():
+            return {
+                "sheet_names": manager.get_sheet_names(),
+                "current_sheet": manager.current_sheet,
+            }
 
     def copy_sheet(self, params: Dict[str, Any]) -> Dict[str, Any]:
         manager = self.manager
@@ -55,25 +64,31 @@ class WorkbookCommands:
         manager = self.manager
         with self.bulk(), self.domain_errors():
             manager.switch_sheet(params["sheet_name"])
-            cleared_count = manager.clear_quantity_columns()
+            total_qty_column = manager.find_total_qty_column()
+            cleared_count = 0
+            if total_qty_column is not None:
+                cleared_count = manager.clear_quantity_columns(end_col=total_qty_column - 1)
             manager.format_header_row_no_decimal()
             manager.show_all_rows()
 
         self.size_column_map = {}
         self.size_column_scan_ok = True
-        self.allocation_result = None
         self.items_per_box = None
 
         return {
             "current_sheet": manager.current_sheet,
             "cleared_count": cleared_count,
+            "warning": None if total_qty_column is not None else TOT_QTY_MISSING_WARNING,
             "sheet_names": manager.get_sheet_names(),
         }
 
     def rename_sheet(self, params: Dict[str, Any]) -> Dict[str, Any]:
         manager = self.manager
         with self.domain_errors():
-            manager.rename_sheet(params["old_name"], params["new_name"])
+            try:
+                manager.rename_sheet(params["old_name"], params["new_name"])
+            except InvalidSheetNameError as error:
+                raise RpcError("INVALID_SHEET_NAME", str(error))
             return {
                 "sheet_names": manager.get_sheet_names(),
                 "current_sheet": manager.current_sheet,
@@ -121,7 +136,7 @@ class WorkbookCommands:
             "sheet_names": None,
         }
         try:
-            result["sizes"] = manager.scan_sizes()
+            result["sizes"] = manager.scan_sizes(fix_decimals=False)
         except Exception as error:
             logger.warning("Poll: không quét được size: %s", error)
         try:
@@ -132,15 +147,17 @@ class WorkbookCommands:
         return result
 
     def detach(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        save_error = None
         if self._manager is not None:
             try:
                 self._manager.detach(save_changes=bool(params.get("save_changes", False)))
             except Exception as error:
-                logger.warning("Lỗi khi nhả workbook: %s", error)
+                logger.error("Lỗi khi nhả workbook: %s", error)
+                save_error = str(error)
             self._manager = None
             self._box_export = None
             self._pdf_import = None
-        return {"detached": True}
+        return {"detached": True, "save_error": save_error}
 
     def close(self, params: Dict[str, Any]) -> Dict[str, Any]:
         if self._manager is not None:

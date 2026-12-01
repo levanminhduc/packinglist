@@ -9,4 +9,8 @@ public interface ISizeSelection
     Task ReloadAsync();
 
     void DiscardPendingEdits();
+
+    Task<bool> FlushPendingEditsAsync();
+
+    void ResumeAutoSave();
 }

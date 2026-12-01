@@ -5,13 +5,10 @@ from excel_automation.box.box_column_scanner import (
     scan_box_columns_with_status,
     scan_size_columns_with_status,
 )
-from excel_automation.sheet_utils import convert_column_letter_to_index
-from excel_automation.template_layout import DEFAULT_SCAN_END_COLUMN
+from excel_automation.sheet_utils import convert_column_letter_to_index, find_last_header_column
+from excel_automation.template_layout import DEFAULT_SCAN_END_COLUMN, HEADER_ROWS
 
 logger = logging.getLogger(__name__)
-
-XL_TO_LEFT = -4159
-HEADER_PROBE_ROWS = (14, 15, 16, 17, 18)
 
 BOX_SCAN_FAILED_STATUS = "Không đọc được dải thùng từ Excel - hãy bấm 🔄 Refresh Số Liệu"
 SIZE_SCAN_FAILED_STATUS = "Không đọc được số liệu size từ Excel - hãy bấm 🔄 Refresh Số Liệu"
@@ -19,23 +16,13 @@ READ_FAILED_STATUS = "Lỗi khi đọc số liệu từ Excel"
 
 
 def _detect_scan_end_column(worksheet: Any) -> int:
-    last_column = 0
-    for row in HEADER_PROBE_ROWS:
-        try:
-            column = int(
-                worksheet.Cells(row, worksheet.Columns.Count).End(XL_TO_LEFT).Column
-            )
-        except Exception as error:
-            logger.warning("Không dò được cột cuối ở dòng %s: %s", row, error)
-            continue
-        last_column = max(last_column, column)
-
-    if last_column <= 1:
+    try:
+        return find_last_header_column(worksheet, HEADER_ROWS)
+    except RuntimeError:
         logger.warning(
             "Không dò được cột cuối, dùng mặc định %s cột", DEFAULT_SCAN_END_COLUMN
         )
         return DEFAULT_SCAN_END_COLUMN
-    return last_column
 
 
 def _empty(scan_ok: bool, status: str) -> Dict[str, Any]:

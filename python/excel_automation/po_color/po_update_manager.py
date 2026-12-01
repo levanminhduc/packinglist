@@ -12,18 +12,17 @@ class POUpdateManager:
     def __init__(self, config):
         self.config = config
 
-    def _find_last_data_row(self, worksheet, column: str = 'A') -> int:
-        """Tự nhận diện dòng cuối cùng có dữ liệu."""
-        col_num = convert_column_letter_to_index(column)
-        return find_last_data_row(worksheet, col_num, 19)
-    
-    def get_data_range(self, worksheet, column: str = 'A') -> Tuple[int, int]:
-        start_row = 19
-        end_row = self._find_last_data_row(worksheet, column)
+    def _find_last_data_row(self, worksheet) -> int:
+        col_num = convert_column_letter_to_index(self.config.get_column())
+        return find_last_data_row(worksheet, col_num, self.config.get_start_row())
+
+    def get_data_range(self, worksheet) -> Tuple[int, int]:
+        start_row = self.config.get_start_row()
+        end_row = self._find_last_data_row(worksheet)
         return (start_row, end_row)
-    
+
     def get_current_po(self, worksheet, column: str = 'A') -> str:
-        start_row = 19
+        start_row = self.config.get_start_row()
         col_num = convert_column_letter_to_index(column)
 
         try:
@@ -37,10 +36,9 @@ class POUpdateManager:
         except Exception as e:
             logger.error(f"Lỗi khi đọc PO: {e}")
             return ""
-    
+
     def update_po_bulk(self, worksheet, new_po: str, column: str = 'A') -> int:
-        start_row = 19
-        end_row = self._find_last_data_row(worksheet, column)
+        start_row, end_row = self.get_data_range(worksheet)
 
         try:
             worksheet.Range(f"{column}{start_row}:{column}{end_row}").Value = new_po
@@ -52,10 +50,4 @@ class POUpdateManager:
         except Exception as e:
             logger.error(f"Lỗi khi cập nhật PO: {e}")
             raise RuntimeError(f"Không thể cập nhật PO: {str(e)}")
-    
-    def validate_po(self, po_value: str) -> Tuple[bool, str]:
-        if not po_value or not po_value.strip():
-            return False, "Giá trị không được để trống"
-
-        return True, ""
 

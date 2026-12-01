@@ -127,45 +127,16 @@ class TestLiveWorkbook(unittest.TestCase):
         self.assertEqual(second["current_sheet"], sheets[1])
         self.session.switch_sheet({"sheet_name": sheets[0]})
 
-    def test_hiding_and_showing_rows_on_a_real_sheet(self):
-        sizes = self.session.scan_sizes({})["sizes"]
-        if not sizes:
-            self.skipTest("sheet chưa có size nào")
-
-        hidden = self.session.hide_rows({"selected_sizes": sizes[:1]})
-        self.session.show_all({})
-
-        self.assertGreaterEqual(hidden["hidden_count"], 0)
-
     def test_detecting_duplicates_on_a_real_sheet(self):
         result = self.session.detect_duplicates({})
 
         self.assertIsInstance(result["duplicates"], dict)
 
-    def test_reading_current_quantities_off_a_real_sheet(self):
-        sizes = self.session.scan_sizes({})["sizes"]
-        if not sizes:
-            self.skipTest("sheet chưa có size nào")
-
-        result = self.session.read_current_quantities({"selected_sizes": sizes[:2]})
-
-        self.assertIsInstance(result["quantities"], dict)
-
     def test_reading_the_po_and_colour_off_a_real_sheet(self):
-        po = self.session.get_current_po({})
-        color = self.session.get_current_color({})
+        info = self.session.get_header_info({})
 
-        self.assertIsInstance(po["po"], str)
-        self.assertIsInstance(color["color"], str)
-
-    def test_reading_box_ranges_off_a_real_sheet(self):
-        sizes = self.session.scan_sizes({})["sizes"]
-        if not sizes:
-            self.skipTest("sheet chưa có size nào")
-
-        result = self.session.read_box_ranges({"selected_sizes": sizes})
-
-        self.assertIsInstance(result["box_ranges"], dict)
+        self.assertIsInstance(info["po"], str)
+        self.assertIsInstance(info["color"], str)
 
     def test_the_config_commands_work_against_a_real_session(self):
         config = self.session.get_config({})

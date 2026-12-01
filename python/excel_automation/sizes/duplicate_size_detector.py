@@ -2,9 +2,11 @@ from typing import Dict, List, Optional
 import logging
 
 from excel_automation.com.com_state import bulk_mode
-from excel_automation.sheet_utils import normalize_size_value
+from excel_automation.sheet_utils import column_values, normalize_size_value
 
 logger = logging.getLogger(__name__)
+
+MAX_RANGE_ADDRESS_LENGTH = 255
 
 
 class DuplicateSizeDetector:
@@ -33,14 +35,9 @@ class DuplicateSizeDetector:
             if raw_values is None:
                 return {}
 
-            if not isinstance(raw_values, tuple):
-                raw_values = ((raw_values,),)
-
             size_rows: Dict[str, List[int]] = {}
 
-            for row_offset, row_tuple in enumerate(raw_values):
-                cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
-
+            for row_offset, cell_value in enumerate(column_values(raw_values)):
                 if cell_value is not None:
                     size_str = normalize_size_value(cell_value)
                     if size_str:
@@ -69,6 +66,27 @@ class DuplicateSizeDetector:
             logger.error(f"Lỗi khi detect size trùng: {e}")
             raise RuntimeError(f"Không thể quét size trùng: {str(e)}")
 
+    @staticmethod
+    def _build_row_addresses(sorted_rows: List[int]) -> List[str]:
+        addresses: List[str] = []
+        current: List[str] = []
+        current_length = 0
+
+        for row in sorted_rows:
+            part = f"{row}:{row}"
+            added_length = len(part) + (1 if current else 0)
+            if current and current_length + added_length > MAX_RANGE_ADDRESS_LENGTH:
+                addresses.append(",".join(current))
+                current = []
+                current_length = 0
+                added_length = len(part)
+            current.append(part)
+            current_length += added_length
+
+        if current:
+            addresses.append(",".join(current))
+        return addresses
+
     def delete_rows(self, rows_to_delete: List[int]) -> int:
         if not rows_to_delete:
             return 0
@@ -81,8 +99,8 @@ class DuplicateSizeDetector:
 
         try:
             with bulk_mode(excel_app):
-                range_address = ",".join(f"{r}:{r}" for r in sorted_rows)
-                worksheet.Range(range_address).Delete()
+                for range_address in self._build_row_addresses(sorted_rows):
+                    worksheet.Range(range_address).Delete()
                 logger.info(f"Đã xóa {total_rows} dòng trùng (batch delete)")
 
                 return total_rows
