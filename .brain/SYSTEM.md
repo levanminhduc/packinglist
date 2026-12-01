@@ -4,7 +4,7 @@
      Giữ dạng bảng, mỗi mục một dòng. Lý do nằm ở DECISIONS.md, mẹo nằm ở KNOWLEDGE.md. -->
 
 Status: READY
-Last updated: 2026-12-01 by /go F-012
+Last updated: 2026-12-01 by /go F-013
 Synced at commit: da5e7ba
 
 Ghi chú: sau F-012 repo chia hai nửa `csharp/` và `python/`; `data/`, `logs/`, `build_csharp.ps1` ở gốc. Dấu `?` = chưa đọc kỹ.
@@ -48,19 +48,19 @@ Không có HTTP. Contract tương đương là JSON-RPC 2.0 qua stdin/stdout c�
 
 | Method Path | Module | Defined by | Used by |
 |---|---|---|---|
-| session.open_file / get_sheet_names / switch_sheet / reload_sheets / copy_sheet / rename_sheet / prepare_copied_sheet / get_header_info | excel-session | command_registry | FileSection, SheetSection, CurrentInfoSection ? |
+| session.open_file / get_sheet_names / switch_sheet / reload_sheets / copy_sheet / rename_sheet / prepare_copied_sheet / get_header_info | excel-session | command_registry | FileSection, SheetSection, CurrentInfoSection (get_header_info), MainForm (prepare_copied_sheet); `get_sheet_names` không còn UI gọi |
 | session.poll | excel-session | command_registry | MainForm (timer 3s) |
-| session.detach / session.close | excel-session | command_registry | detach qua sidecar.shutdown; close chưa thấy C# gọi |
+| session.detach / session.close | excel-session | command_registry | detach qua sidecar.shutdown; close không có UI gọi |
 | size.scan / size.get_column_map | excel-session, size-service | command_registry | SizeListSection |
-| size.hide_rows / show_all / insert_missing_rows | excel-session | command_registry | ActionsSection ? |
+| size.hide_rows / show_all / insert_missing_rows | excel-session | command_registry | không còn UI gọi từ F-013 (insert_missing_rows dùng nội bộ trong pdf.apply_import ?) |
 | size.detect_duplicates / delete_duplicate_rows | duplicates | command_registry | MainForm (sau copy sheet) |
 | quantity.allocate / auto_save / read_items_per_box | quantity-service | command_registry | SizeListSection |
-| quantity.write / write_dialog / read_current | quantity-service | command_registry | ActionsSection, SizeQuantityInputDialog |
-| quantity.validate / compute_summary / read_total_qty | quantity-service | command_registry | ? |
-| po.get_current / update / validate, color.get_current / update / validate | po-color | command_registry | ActionsSection ?, CurrentInfoSection ? |
-| box.read_ranges / box.export (progress, start_from) | box-service | command_registry | ActionsSection |
-| pdf.parse / extract_text (progress) / check_ocr / apply_import (progress, start_from) | pdf-service | command_registry | PdfReaderDialog, ActionsSection ? |
-| config.get / set / get_dialog_geometry / save_dialog_geometry / get_last_dir / save_last_dir | configs | command_registry | FilterConfigSection, DialogGeometry, FilePickerMemory |
+| quantity.write / write_dialog / read_current | quantity-service | command_registry | không còn UI gọi từ F-013 |
+| quantity.validate / compute_summary / read_total_qty | quantity-service | command_registry | không còn UI gọi từ F-013 |
+| po.get_current / update / validate, color.get_current / update / validate | po-color | command_registry | không còn UI gọi từ F-013 (PO/Màu hiện qua session.get_header_info) |
+| box.read_ranges / box.export (progress, start_from) | box-service | command_registry | ActionsSection (chỉ box.export) |
+| pdf.parse / extract_text (progress) / check_ocr / apply_import (progress, start_from) | pdf-service | command_registry | ActionsSection (parse, apply_import); extract_text, check_ocr không còn UI gọi |
+| config.get / set / get_dialog_geometry / save_dialog_geometry / get_last_dir / save_last_dir | configs | command_registry | FilterConfigSection, SizeFilterConfigDialog, FilePickerMemory; DialogGeometry (không còn dialog nào dùng) |
 | sidecar.ping / version / shutdown | rpc-server | command_registry.build_handlers | MainForm, BackendConnection |
 | notification `progress` {token, step, total, label} | rpc-server | rpc_server.serve | RpcClient.ProgressReceived → StepProgressDialog |
 
@@ -74,16 +74,17 @@ Không có DB. Dữ liệu dùng chung là file config JSON và bố cục templ
 | data/template_configs/size_filter_config.json | column, start_row, end_row, sheet_name | SizeFilterConfig | config.set | com-manager, quantity-writer, box-export, excel-session |
 | data/template_configs/box_list_export_config.json | box_start_row, box_end_row, carton_count_row, po/color cell, max_rows_per_column, font | BoxListExportConfig | (tay) | box-export |
 | data/template_configs/dialog_config.json | dialogs.<name>.{width,height,x,y}, last_dirs | DialogConfigManager | config.save_dialog_geometry, config.save_last_dir | C# Dialogs qua RPC |
-| UiSettings (C#) | Width, Height, Left, Top, Maximized, LastFilePath; vị trí file ? | csharp/ExcelController.UI/UiSettings.cs | MainForm | MainForm |
+| UiSettings (C#) | Width, Height, Left, Top, Maximized (file `ui_settings.json`) | csharp/ExcelController.UI/UiSettings.cs | MainForm | MainForm |
 | Template packing list (sheet Excel) | dòng 14–18 header; 15/16 From/To Ctn; G18 công thức `/N` = pcs mỗi thùng; dữ liệu từ dòng 19; A = PO, E = màu, F = size, G… = cột thùng; cột "Tot QTY" chặn cuối; dòng "TOT QTY" ngay dưới size cuối | template_layout.py (6 hằng số) + viết cứng rải rác (xem BACKLOG) | com-manager, quantity-writer, po-color | mọi module COM |
 
 ### Events / queues / jobs
 | Name | Producer | Consumers | Payload ref |
 |---|---|---|---|
 | Poll timer 3s | MainForm._pollTimer | session.poll → AppState.SetSizes / SetSheetNames | PollResult (SessionDto.cs) |
-| Auto-save timer 10s | SizeListSection._autoSaveTimer | quantity.auto_save | AutoSaveResult |
+| Auto-save timer 10s (gate bận thì hẹn lại 1s; lỗi thì hẹn lại 10s) | SizeListSection._autoSaveTimer | quantity.allocate rồi quantity.auto_save, qua `TryEnterQuiet` | AutoSaveResult |
+| Summary timer 300 ms (gom lần gõ) | SizeListSection._summaryTimer | quantity.allocate qua `TryEnterQuiet` → IBoxSummaryView | BoxSummaryResult |
 | progress notification | sidecar (lệnh trong PROGRESS_METHODS) | StepProgressDialog | ProgressEventArgs |
-| AppState.SizesChanged / ConnectionChanged / … | AppState | Sections | AppState.cs |
+| AppState.SizesChanged / ConnectionChanged / HeaderChanged / … | AppState | Sections | AppState.cs |
 | BusyGate.BusyChanged | BusyGate | MainForm.ApplyBusy → ISection.SetBusy | BusyGate.cs |
 
 ### Shared FE components / stores
@@ -94,8 +95,13 @@ Không có DB. Dữ liệu dùng chung là file config JSON và bố cục templ
 | SectionContext / SectionBase / ISection | csharp/ExcelController.UI/Sections/ | ui-csharp | mọi Section |
 | ISizeSelection, IBoxSummaryView | csharp/ExcelController.UI/Sections/ | ui-csharp | ActionsSection, SizeListSection, BoxInfoSection |
 | BackendConnection | csharp/ExcelController.UI/BackendConnection.cs | ui-csharp | MainForm, Sections, Dialogs |
-| UiError | csharp/ExcelController.UI/UiError.cs | ui-csharp | Sections |
-| DialogGeometry, FilePickerMemory, StepProgressDialog | csharp/ExcelController.UI/Dialogs/ | ui-csharp | Dialogs, ActionsSection ? |
+| UiError (hiện qua UiMessage) | csharp/ExcelController.UI/UiError.cs | ui-csharp | Sections, Dialogs |
+| UiTheme (màu, cỡ nút, padding, MonoFont) | csharp/ExcelController.UI/UiTheme.cs | ui-csharp (F-013) | mọi Section, Dialog |
+| UiControls (Button/Caption/ValueLabel/Row/ToolTips, enum ButtonKind) — nơi duy nhất `new Button` | csharp/ExcelController.UI/UiControls.cs | ui-csharp (F-013) | mọi Section, Dialog |
+| UiMessage (Info/Warn/Error/Confirm/AskSaveOnExit) — nơi duy nhất gọi MessageBox / TaskDialog | csharp/ExcelController.UI/UiMessage.cs | ui-csharp (F-013) | Sections, Dialogs, MainForm |
+| DialogBase (Body, ButtonBar, AddField, SetButtons; form AutoSize, AutoScaleMode.Dpi) | csharp/ExcelController.UI/Dialogs/DialogBase.cs | ui-csharp (F-013) | SheetRenameDialog, SizeFilterConfigDialog, StepProgressDialog |
+| FilePickerMemory, StepProgressDialog (+ShowResult) | csharp/ExcelController.UI/Dialogs/ | ui-csharp | FileSection, ActionsSection |
+| DialogGeometry | csharp/ExcelController.UI/Dialogs/DialogGeometry.cs | ui-csharp | không còn nơi gọi từ F-013 |
 
 ## Architecture rules
 - Hướng phụ thuộc: `csharp/ExcelController.UI` → `csharp/ExcelController.Ipc` → (process) → `python/backend/` → `python/excel_automation/`. Không đi ngược.

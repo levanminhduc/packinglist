@@ -12,6 +12,7 @@ public sealed class AppState
     public event EventHandler? SheetChanged;
     public event EventHandler? SizesChanged;
     public event EventHandler? ConnectionChanged;
+    public event EventHandler? HeaderChanged;
 
     public string? FilePath => _filePath;
 
@@ -78,6 +79,7 @@ public sealed class AppState
     {
         Po = po;
         Color = color;
+        HeaderChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Clear()

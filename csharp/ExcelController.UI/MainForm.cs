@@ -7,6 +7,7 @@ namespace ExcelController.UI;
 public sealed class MainForm : Form
 {
     private const int PollIntervalMs = 3000;
+    private const int BoxInfoRowHeight = 170;
 
     private readonly AppState _state = new();
     private readonly BusyGate _gate = new();
@@ -42,6 +43,8 @@ public sealed class MainForm : Form
 
     public MainForm()
     {
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96, 96);
         Text = "Excel Realtime Controller";
         MinimumSize = new Size(760, 640);
         RestoreGeometry();
@@ -82,13 +85,9 @@ public sealed class MainForm : Form
 
         _actionsSection = new ActionsSection(_context);
 
-        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
-        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
-        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
-        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
-        _body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        for (var i = 0; i < 5; i++) _body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 170));
+        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(BoxInfoRowHeight)));
 
         AddRow(_fileSection, 0);
         AddRow(_sheetSection, 1);
@@ -170,14 +169,12 @@ public sealed class MainForm : Form
         var lines = result.duplicates
             .Select(pair => $"  Size {pair.Key}: dòng {string.Join(", ", pair.Value)}");
 
-        var answer = MessageBox.Show(this,
+        var confirmed = UiMessage.Confirm(this,
             $"Sheet '{newSheetName}' có {result.duplicates.Count} size bị trùng:\n\n" +
             string.Join("\n", lines) +
-            "\n\nXóa các dòng trùng (giữ lại dòng đầu tiên của mỗi size)?",
-            "Size trùng sau khi copy sheet",
-            MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            "\n\nXóa các dòng trùng (giữ lại dòng đầu tiên của mỗi size)?");
 
-        if (answer != DialogResult.Yes)
+        if (!confirmed)
         {
             SetStatus($"Sheet mới có {result.duplicates.Count} size trùng - chưa xử lý");
             return;
@@ -251,7 +248,6 @@ public sealed class MainForm : Form
         _settings.Height = bounds.Height;
         _settings.Left = bounds.Left;
         _settings.Top = bounds.Top;
-        _settings.LastFilePath = _state.FilePath ?? "";
         _settings.Save();
     }
 
@@ -262,21 +258,15 @@ public sealed class MainForm : Form
         var saveChanges = false;
         if (_state.HasWorkbook)
         {
-            var answer = MessageBox.Show(this,
-                "Bạn có muốn lưu thay đổi vào file Excel không?\n\n"
-                + "Yes: Lưu (Excel vẫn mở)\n"
-                + "No: Không lưu (Excel vẫn mở)\n"
-                + "Cancel: Hủy",
-                "Đóng ứng dụng",
-                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            var choice = UiMessage.AskSaveOnExit(this);
 
-            if (answer == DialogResult.Cancel)
+            if (choice == SaveChoice.Cancel)
             {
                 e.Cancel = true;
                 return;
             }
 
-            saveChanges = answer == DialogResult.Yes;
+            saveChanges = choice == SaveChoice.Save;
         }
 
         e.Cancel = true;

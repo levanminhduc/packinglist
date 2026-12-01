@@ -41,4 +41,19 @@ Date: 2026-12-01 · Status: Active · Scope: toàn repo · From: F-012 (người
 Why: không ai chạy; còn trong git history nếu cần. F-011 vì thế chuyển SUPERSEDED.
 Rejected: thư mục `legacy/` (vẫn phải nuôi import, spec, requirements).
 
+### D-007 Kết quả Nhập PO / Xuất danh sách thùng hiện ngay trong `StepProgressDialog`
+Date: 2026-12-01 · Status: Active · Scope: ui-csharp (ActionsSection, StepProgressDialog) · From: F-013
+Why: trước đây dialog tiến trình đóng rồi bật thêm MessageBox "Thành Công" — hai cửa sổ cho một việc; dòng thiếu thùng cần nằm cạnh các bước vừa chạy.
+Rejected: MessageBox sau khi đóng dialog (thừa một lần bấm); chỉ ghi status bar (cảnh báo thiếu thùng dễ bị bỏ sót).
+
+### D-008 Quy tắc phản hồi UI: thành công ghi thanh trạng thái, hộp thoại chỉ cho quyết định, cảnh báo và lỗi
+Date: 2026-12-01 · Status: Active · Scope: ui-csharp · From: F-013
+Why: người dùng làm lặp nhiều lần mỗi ngày; modal báo thành công chỉ làm chậm. Mọi hộp thoại đi qua `UiMessage` (4 tiêu đề: Thông báo, Cảnh báo, Lỗi, Xác nhận), mọi nút qua `UiControls`, mọi màu qua `UiTheme`, mọi dialog kế thừa `DialogBase` — `UiConsistencyTests` và các lệnh rg trong spec F-013 canh việc này.
+Rejected: toast tự tắt (WinForms không có sẵn, thêm phụ thuộc); giữ MessageBox thành công cho việc "quan trọng" (không có ranh giới rõ).
+
+### D-009 Một `BusyGate` cho cả app; việc nền dùng `TryEnterQuiet` và tự hẹn lại khi bận
+Date: 2026-12-01 · Status: Active · Scope: ui-csharp (SizeListSection, MainForm, BusyGate) · From: F-013
+Why: COM chỉ chạy một lệnh một lúc nên một gate là đủ; việc nền (poll 3s, tóm tắt thùng 300 ms, lưu tự động 10s) không được làm nháy form nên không announce, và không được mất lượt nên hẹn lại (tóm tắt: khởi động lại timer; lưu: 1 giây). Vì có hẹn lại, số chưa lưu phải bị bỏ ngay khi ngữ cảnh đổi (mở file, đổi sheet, bắt đầu nhập PDF, đóng file) chứ không chờ tải lại xong; không so theo tên sheet vì đổi tên sheet không đổi ngữ cảnh.
+Rejected: gate riêng cho việc nền (hai lệnh COM chen nhau); hàng đợi lệnh (phức tạp hơn nhu cầu); bỏ lượt khi bận như trước (mất lần lưu — BACKLOG audit).
+
 Các spec thiết kế cũ khác nằm ở `docs/superpowers/specs/` (13 file, 2026-03-28 → 2026-07-28); chưa được đọc để rút quyết định.

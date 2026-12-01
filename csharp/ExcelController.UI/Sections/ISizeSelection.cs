@@ -8,5 +8,5 @@ public interface ISizeSelection
 
     Task ReloadAsync();
 
-    void StopAutoSave();
+    void DiscardPendingEdits();
 }

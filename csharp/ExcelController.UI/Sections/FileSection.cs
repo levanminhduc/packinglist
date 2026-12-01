@@ -5,43 +5,51 @@ namespace ExcelController.UI.Sections;
 
 public sealed class FileSection : SectionBase
 {
-    private readonly Button _openButton = new()
-    {
-        Text = "📂 Chọn File Excel",
-        Width = 170,
-        Height = 30,
-    };
+    private const string EmptyText = "Chưa mở file nào";
+
+    private readonly Button _openButton = UiControls.Button(
+        "&Chọn file Excel", "Chọn file Excel để làm việc (Alt+C)");
     private readonly Label _fileLabel = new()
     {
-        Text = "Chưa mở file nào",
-        ForeColor = Color.Gray,
-        AutoSize = true,
-        Padding = new Padding(12, 7, 0, 0),
+        Text = EmptyText,
+        ForeColor = UiTheme.Muted,
+        AutoSize = false,
+        AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleLeft,
+        Dock = DockStyle.Fill,
+        Margin = new Padding(12, 0, 0, 0),
     };
 
     public FileSection(SectionContext context) : base(context, "File Excel")
     {
-        Height = 78;
+        UseAutoHeight();
 
-        var row = new FlowLayoutPanel
+        var row = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
+            ColumnCount = 2,
+            RowCount = 1,
         };
-        row.Controls.Add(_openButton);
-        row.Controls.Add(_fileLabel);
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        row.Controls.Add(_openButton, 0, 0);
+        row.Controls.Add(_fileLabel, 1, 0);
         Controls.Add(row);
 
+        _openButton.Anchor = AnchorStyles.Left;
+        UiControls.ToolTips.SetToolTip(_fileLabel, EmptyText);
+
         _openButton.Click += async (_, _) => await OpenFileAsync();
-        State.WorkbookChanged += (_, _) => BeginInvoke(RefreshLabel);
+        State.WorkbookChanged += (_, _) => OnUiThread(RefreshLabel);
     }
 
     private void RefreshLabel()
     {
-        var name = State.FileName;
-        _fileLabel.Text = string.IsNullOrEmpty(name) ? "Chưa mở file nào" : name;
-        _fileLabel.ForeColor = string.IsNullOrEmpty(name) ? Color.Gray : Color.Blue;
+        var empty = string.IsNullOrEmpty(State.FileName);
+        _fileLabel.Text = empty ? EmptyText : State.FileName;
+        _fileLabel.ForeColor = empty ? UiTheme.Muted : UiTheme.Value;
+        UiControls.ToolTips.SetToolTip(_fileLabel, empty ? EmptyText : State.FilePath ?? State.FileName);
     }
 
     private async Task OpenFileAsync()
@@ -49,7 +57,7 @@ public sealed class FileSection : SectionBase
         using var dialog = new OpenFileDialog
         {
             Title = "Chọn file Excel",
-            Filter = "Excel Files (*.xlsx;*.xlsm;*.xls)|*.xlsx;*.xlsm;*.xls|Tất cả (*.*)|*.*",
+            Filter = "File Excel (*.xlsx;*.xlsm;*.xls)|*.xlsx;*.xlsm;*.xls|Tất cả (*.*)|*.*",
         };
         await FilePickerMemory.ApplyLastDirAsync(
             dialog, Context.Backend.Client, FilePickerMemory.Excel);
@@ -58,10 +66,7 @@ public sealed class FileSection : SectionBase
         await FilePickerMemory.RememberAsync(
             dialog.FileName, Context.Backend.Client, FilePickerMemory.Excel);
 
-        using var lease = Gate.TryEnter();
-        if (lease is null) return;
-
-        await UiError.GuardAsync(this, async () =>
+        await RunGuardedAsync(async () =>
         {
             var result = await Context.Backend.Client.CallAsync<OpenFileResult>(
                 "session.open_file", new { path = dialog.FileName });

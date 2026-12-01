@@ -9,8 +9,6 @@ public sealed class UiSettings
     public int Left { get; set; } = -1;
     public int Top { get; set; } = -1;
     public bool Maximized { get; set; }
-    public int LastTabIndex { get; set; }
-    public string LastFilePath { get; set; } = "";
 
     private static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

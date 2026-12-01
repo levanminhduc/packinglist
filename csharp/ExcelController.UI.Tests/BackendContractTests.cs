@@ -74,11 +74,6 @@ public class BackendContractTests : IAsyncLifetime
         Assert.Null(result.sheet_names);
     }
 
-    private sealed record ConfigResult(SizeFilterSection size_filter);
-
-    private sealed record SizeFilterSection(
-        string column, int start_row, int end_row, string sheet_name);
-
     [Fact]
     public async Task ConfigGetFillsEveryFieldTheUiReads()
     {
@@ -87,29 +82,6 @@ public class BackendContractTests : IAsyncLifetime
         Assert.False(string.IsNullOrWhiteSpace(config.size_filter.column));
         Assert.True(config.size_filter.start_row > 0);
         Assert.True(config.size_filter.end_row >= config.size_filter.start_row);
-    }
-
-    [Fact]
-    public async Task ValidateQuantitiesFillsTheErrorShapeTheUiReads()
-    {
-        var result = await _client.CallAsync<ValidateQuantitiesResult>(
-            "quantity.validate",
-            new { raw_quantities = new Dictionary<string, string> { ["038"] = "9999" } });
-
-        Assert.NotNull(result.error);
-        Assert.Equal("038", result.error!.size);
-        Assert.Equal("OUT_OF_RANGE", result.error.code);
-        Assert.Contains("Số lượng phải từ 1 đến 5000", result.error.message);
-    }
-
-    [Fact]
-    public async Task ValidateQuantitiesReportsNoErrorForSoundInput()
-    {
-        var result = await _client.CallAsync<ValidateQuantitiesResult>(
-            "quantity.validate",
-            new { raw_quantities = new Dictionary<string, string> { ["038"] = "45" } });
-
-        Assert.Null(result.error);
     }
 
     [Fact]
@@ -150,13 +122,11 @@ public class BackendContractTests : IAsyncLifetime
         var methods = new[]
         {
             "session.open_file", "session.switch_sheet", "session.copy_sheet",
-            "session.rename_sheet", "session.close",
-            "size.get_column_map", "size.hide_rows", "size.detect_duplicates",
-            "size.delete_duplicate_rows", "size.insert_missing_rows",
-            "quantity.read_current", "quantity.write", "quantity.auto_save",
-            "quantity.write_dialog", "quantity.allocate", "quantity.read_total_qty",
-            "po.update", "po.validate", "color.update", "color.validate",
-            "box.read_ranges", "box.export",
+            "session.rename_sheet", "session.prepare_copied_sheet",
+            "size.get_column_map", "size.detect_duplicates",
+            "size.delete_duplicate_rows",
+            "quantity.auto_save", "quantity.allocate",
+            "box.export",
             "pdf.parse", "pdf.apply_import",
         };
 

@@ -1,33 +1,27 @@
 using ExcelController.Ipc;
 using ExcelController.UI.Dialogs;
+using ExcelController.UI.Dto;
 
 namespace ExcelController.UI.Sections;
 
 public sealed class FilterConfigSection : SectionBase
 {
-    private sealed record ConfigResult(SizeFilterSection size_filter);
-
-    private sealed record SizeFilterSection(
-        string column, int start_row, int end_row, string sheet_name);
+    private const string UnknownText = "Chưa đọc cấu hình";
 
     private readonly Label _infoLabel = new()
     {
-        Text = "Chưa đọc cấu hình",
-        ForeColor = Color.Blue,
+        Text = UnknownText,
+        ForeColor = UiTheme.Muted,
         AutoSize = true,
-        Padding = new Padding(0, 7, 0, 0),
+        TextAlign = ContentAlignment.MiddleLeft,
+        Anchor = AnchorStyles.Left,
     };
-    private readonly Button _settingsButton = new()
-    {
-        Text = "⚙ Settings",
-        Width = 130,
-        Height = 30,
-        Anchor = AnchorStyles.Top | AnchorStyles.Right,
-    };
+    private readonly Button _settingsButton = UiControls.Button(
+        "Cà&i đặt", "Cài đặt cột và dòng đọc size (Alt+I)");
 
-    public FilterConfigSection(SectionContext context) : base(context, "Cấu hình Lọc")
+    public FilterConfigSection(SectionContext context) : base(context, "Cấu hình lọc")
     {
-        Height = 78;
+        UseAutoHeight();
 
         var row = new TableLayoutPanel
         {
@@ -36,9 +30,11 @@ public sealed class FilterConfigSection : SectionBase
             RowCount = 1,
         };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         row.Controls.Add(_infoLabel, 0, 0);
         row.Controls.Add(_settingsButton, 1, 0);
+        _settingsButton.Anchor = AnchorStyles.Right;
         Controls.Add(row);
 
         _settingsButton.Click += async (_, _) => await EditConfigAsync();
@@ -52,10 +48,12 @@ public sealed class FilterConfigSection : SectionBase
                 "config.get", new { });
             _infoLabel.Text = $"Cột: {config.size_filter.column}  |  "
                 + $"Dòng: {config.size_filter.start_row}-{config.size_filter.end_row}";
+            _infoLabel.ForeColor = UiTheme.Value;
         }
         catch (RpcException)
         {
             _infoLabel.Text = "Không đọc được cấu hình";
+            _infoLabel.ForeColor = UiTheme.Muted;
         }
     }
 

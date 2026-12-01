@@ -10,8 +10,8 @@
 Nguồn chung: đợt đánh giá toàn diện 2026-12-01 (đọc code, chưa tái hiện trên Excel thật).
 
 ## Sai số liệu / mất dữ liệu
-- [ ] (bug?) Ghi theo allocation cũ: chế độ phân thùng bỏ qua số lượng gửi kèm, trong khi `quantity.allocate` bị bỏ qua khi gate bận và nút Ghi không gọi lại allocate — python/backend/quantity_service.py:257, csharp/ExcelController.UI/Sections/SizeListSection.cs:261, ActionsSection.cs:217 · audit · 2026-12-01
-- [ ] (bug?) Auto-save dừng timer rồi mới xin gate; gate bận thì mất lượt lưu, không hẹn lại — csharp/ExcelController.UI/Sections/SizeListSection.cs:285 · audit · 2026-12-01
+- [ ] (bug?) Ghi theo allocation cũ: chế độ phân thùng bỏ qua số lượng gửi kèm, trong khi `quantity.allocate` bị bỏ qua khi gate bận và nút Ghi không gọi lại allocate — python/backend/quantity_service.py:257, csharp/ExcelController.UI/Sections/SizeListSection.cs:261, ActionsSection.cs:217 · audit · 2026-12-01 · F-013: nút Ghi đã xóa, auto-save gọi allocate ngay trước khi lưu; còn lại phía backend (bỏ qua số gửi kèm)
+- [x] (bug?) Auto-save dừng timer rồi mới xin gate; gate bận thì mất lượt lưu, không hẹn lại — csharp/ExcelController.UI/Sections/SizeListSection.cs:285 · audit · 2026-12-01 · xong F-013 (gate bận hẹn lại 1 giây)
 - [ ] (bug?) Mở file lỗi thì `Quit()` cả Excel với `DisplayAlerts=False`; mở file thứ hai đóng file trước với `SaveChanges=False` — python/excel_automation/com/excel_com_manager.py:99,799 · audit · 2026-12-01
 - [ ] (bug?) Import PDF lên sheet đã có số không xóa số cũ trước khi ghi — python/backend/pdf_service.py:61, python/backend/quantity_service.py:439 · audit · 2026-12-01
 - [ ] (bug?) Chế độ ghi thường chọn cột theo thứ tự size đang chọn (6 + position) — python/excel_automation/quantity/size_quantity_display_manager.py:93 · audit · 2026-12-01
@@ -65,3 +65,28 @@ Nguồn chung: đợt đánh giá toàn diện 2026-12-01 (đọc code, chưa t�
 - [ ] (doc) README.md còn mô tả `main.py`, `scripts/` và cấu trúc cũ — README.md:54-146 · F-012 S8 · 2026-12-01
 - [ ] (debt) `.env.example` còn ~15 biến không ai đọc (`DATA_*_DIR`, `LOG_*`, `EXCEL_ENGINE`, `AUTO_BACKUP`…) — .env.example:2-35 · F-012 verifier · 2026-12-01
 - [ ] (debt) Pillow không được import trực tiếp (pdf2image, pytesseract, pdfplumber kéo theo) — python/requirements.txt · F-012 verifier · 2026-12-01
+
+## Từ rà soát UI/UX (2026-12-01)
+- [ ] (ux) 7 nút trong ActionsSection tạo ra với `Visible = false` và không bao giờ hiện (Ẩn dòng, Hiện tất cả, Nhập Số Lượng, Ghi vào Excel, Đọc PDF, Update PO, Update Color); kéo theo 3 dialog không tới được (SizeQuantityInputDialog, PdfReaderDialog, TextInputDialog). Cần quyết định: hiện lại hay xóa — csharp/ExcelController.UI/Sections/ActionsSection.cs:51-57 · review UI · 2026-12-01
+- [ ] (ux) Không có style dùng chung: kích thước nút, màu (Color.Red lẫn FromArgb(198,40,40)), padding label, tiêu đề MessageBox viết cứng rải rác; 4 dialog lặp cùng bộ khung — csharp/ExcelController.UI/Sections/, Dialogs/ · review UI · 2026-12-01
+- [ ] (debt) ActionsSection không kế thừa SectionBase, chép lại RequireWorkbook / RunGuarded / RunGuardedAsync / SetStatus — csharp/ExcelController.UI/Sections/ActionsSection.cs:102-135 · review UI · 2026-12-01
+- [ ] (ux) Mỗi lần gõ số lượng hoặc tick size, `RefreshSummaryAsync` lấy gate có announce nên cả form bị disable + WaitCursor trong lúc gọi `quantity.allocate` (suy từ code, chưa quan sát) — csharp/ExcelController.UI/Sections/SizeListSection.cs:261 · review UI · 2026-12-01
+- [ ] (ux) CurrentInfoSection ghi "Chưa mở file" cho PO/Màu rỗng cả khi file đã mở — csharp/ExcelController.UI/Sections/CurrentInfoSection.cs:77 · review UI · 2026-12-01
+- [ ] (ux) Chữ trên UI lẫn Anh-Việt (Reload, Copy Sheet, Settings, Refresh, Update PO, pcs/cái, "Lỗi Validation"); cảnh báo layout nhắc "trước khi ghi" trong khi nút Ghi đang ẩn — csharp/ExcelController.UI/Sections/SizeListSection.cs:249 · review UI · 2026-12-01
+- [ ] (debt) `UiSettings.LastTabIndex` không ai dùng, `LastFilePath` chỉ ghi không đọc; record `ConfigResult`/`SizeFilterSection` khai báo 2 lần — csharp/ExcelController.UI/UiSettings.cs:12, Sections/FilterConfigSection.cs:8, Dialogs/SizeFilterConfigDialog.cs:72 · review UI · 2026-12-01
+- [ ] (ux) Form dựng bằng code không đặt AutoScaleMode, chiều cao hàng viết cứng 78/170px với PerMonitorV2: cần chạy thử ở 125%/150% — csharp/ExcelController.UI/MainForm.cs:85 · review UI · 2026-12-01
+
+## Từ F-013
+- [ ] (test) Kiểm tay chưa làm: DPI 125% và 150% (mở app 2 lần xem cửa sổ có to dần, hàng thông tin thùng có bị nhân đôi tỉ lệ, ô lưới size dựng lúc chạy có co giãn), Nhập PO / Xuất thùng trên Excel thật, thoát chọn "Lưu" — csharp/ExcelController.UI/MainForm.cs:46-50,90, Sections/SizeListSection.cs:35,200 · F-013 verifier · 2026-12-01
+- [ ] (bug?) Thoát app khi chỉ báo đang "Chưa lưu" và chọn "Lưu": số vừa gõ không được ghi trước `sidecar.shutdown(save_changes=true)`, timer lưu tự động không dừng trong lúc chờ — csharp/ExcelController.UI/MainForm.cs:254-281 · F-013 verifier · 2026-12-01
+- [ ] (bug?) Đổi sheet, bấm "Làm mới số liệu" hoặc nhập PDF lỗi giữa chừng khi đang "Chưa lưu": số vừa gõ bị bỏ, không hỏi; khi nhập PDF lỗi lưới vẫn hiện số cũ và chỉ báo trống, dòng trạng thái báo bỏ bị ghi đè (F-013 chỉ đảm bảo không lưu nhầm chỗ) — csharp/ExcelController.UI/Sections/SizeListSection.cs · F-013 S6, verifier · 2026-12-01
+- [ ] (bug?) `session.reload_sheets` có thể trả sheet hiện tại khác (sheet cũ bị xóa trong Excel) mà UI không tải lại lưới size — csharp/ExcelController.UI/Sections/SheetSection.cs:112-119 · F-013 · 2026-12-01
+- [ ] (ux) Sau khi xác nhận nhập PDF, nếu việc nền đang giữ gate thì chỉ hiện "Đang xử lý…" và phải chọn lại file từ đầu — csharp/ExcelController.UI/Sections/ActionsSection.cs:170-175 · F-013 verifier · 2026-12-01
+- [ ] (bug?) `StepProgressDialog`: trong lúc thử lại, nút "Thử lại" và "Đóng" vẫn bấm được (chạy chồng, hoặc nhả gate khi backend còn chạy / đang tải lại sau nhập); handler `async void` chỉ bắt `RpcException` — csharp/ExcelController.UI/Dialogs/StepProgressDialog.cs:69, Sections/ActionsSection.cs:92-93 · F-013 verifier · 2026-12-01
+- [ ] (debt) 13 lệnh RPC không còn UI gọi (size.hide_rows, show_all, quantity.write, write_dialog, read_current, validate, compute_summary, po.update/validate, color.update/validate, pdf.extract_text, check_ocr) cùng service chỉ chúng dùng; xóa là đổi contract hai phía — python/backend/command_registry.py · F-013 · 2026-12-01
+- [ ] (debt) `DialogGeometry` và lệnh `config.get/save_dialog_geometry` không còn nơi gọi — csharp/ExcelController.UI/Dialogs/DialogGeometry.cs · F-013 · 2026-12-01
+- [ ] (debt) 7 khối `catch` rỗng ngoài Sections (shutdown, FilePickerMemory, DialogGeometry, UiSettings.Save, poll) — csharp/ExcelController.UI/BackendConnection.cs:44, Dialogs/FilePickerMemory.cs:27,42, UiSettings.cs:42 · F-013 runner · 2026-12-01
+- [ ] (ux) Tên sheet không hợp lệ (ký tự `/\?*[]:` hoặc dài hơn 31) về dạng COMMAND_FAILED nên hiện tiêu đề "Lỗi" thay vì "Cảnh báo"; cần mã lỗi riêng ở backend — csharp/ExcelController.UI/Dialogs/SheetRenameDialog.cs:33-52 · F-013 verifier · 2026-12-01
+- [ ] (nit) Thông báo backend còn nhắc "🔄 Refresh Số Liệu" trong khi nút đã là "Làm mới số liệu" — python/backend/quantity_service.py:368 · F-013 verifier · 2026-12-01
+- [ ] (test) `BackendContractTests` chưa liệt kê hết lệnh UI gọi (session.reload_sheets, get_header_info, poll, size.scan, quantity.read_items_per_box, config.*) — csharp/ExcelController.UI.Tests/BackendContractTests.cs:122-131 · F-013 verifier · 2026-12-01
+- [ ] (nit) Font đậm tạo riêng cho từng nút chính / mỗi lần đổi kiểu nhãn, không dispose; ToolTip sống suốt app giữ tham chiếu nút của dialog đã đóng ?; `UiTheme.MonoFont` static dùng chung giữa các luồng test — csharp/ExcelController.UI/UiControls.cs:15-18,39, Sections/CurrentInfoSection.cs:84, UiTheme.cs:29 · F-013 verifier · 2026-12-01

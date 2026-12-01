@@ -16,23 +16,18 @@ public static class UiError
         }
         catch (Exception error)
         {
-            MessageBox.Show(owner,
-                $"Đã xảy ra lỗi không mong muốn:\n\n{error.Message}",
-                "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            UiMessage.Error(owner, $"Đã xảy ra lỗi không mong muốn:\n\n{error.Message}");
         }
     }
 
     public static void Show(IWin32Window owner, RpcException error)
     {
-        var icon = error.Code is "NO_WORKBOOK" or "NO_SIZE_SELECTED"
+        var isWarning = error.Code is "NO_WORKBOOK" or "NO_SIZE_SELECTED"
             or "NO_QUANTITY_ENTERED" or "LAYOUT_NOT_SCANNED"
             or "INVALID_PO" or "INVALID_COLOR"
-            or "OUT_OF_RANGE" or "NOT_A_NUMBER"
-            ? MessageBoxIcon.Warning
-            : MessageBoxIcon.Error;
+            or "OUT_OF_RANGE" or "NOT_A_NUMBER";
 
-        var title = icon == MessageBoxIcon.Warning ? "Cảnh báo" : "Lỗi";
-
-        MessageBox.Show(owner, error.Message, title, MessageBoxButtons.OK, icon);
+        if (isWarning) UiMessage.Warn(owner, error.Message);
+        else UiMessage.Error(owner, error.Message);
     }
 }

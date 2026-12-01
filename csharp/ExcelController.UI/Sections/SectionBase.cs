@@ -2,12 +2,14 @@ namespace ExcelController.UI.Sections;
 
 public abstract class SectionBase : GroupBox, ISection
 {
+    private const string BusyMessage = "Đang xử lý, vui lòng thử lại sau giây lát";
+
     protected SectionBase(SectionContext context, string title)
     {
         Context = context;
         Text = title;
         Dock = DockStyle.Fill;
-        Padding = new Padding(10, 6, 10, 8);
+        Padding = UiTheme.SectionPadding;
     }
 
     protected SectionContext Context { get; }
@@ -27,14 +29,24 @@ public abstract class SectionBase : GroupBox, ISection
     protected async Task RunGuardedAsync(Func<Task> work)
     {
         using var lease = Gate.TryEnter();
-        if (lease is null) return;
+        if (lease is null)
+        {
+            SetStatus(BusyMessage);
+            return;
+        }
+
         await UiError.GuardAsync(this, work);
     }
 
     protected void RunGuarded(Action work)
     {
         using var lease = Gate.TryEnter();
-        if (lease is null) return;
+        if (lease is null)
+        {
+            SetStatus(BusyMessage);
+            return;
+        }
+
         try
         {
             work();
@@ -48,8 +60,19 @@ public abstract class SectionBase : GroupBox, ISection
     protected bool RequireWorkbook()
     {
         if (State.HasWorkbook) return true;
-        MessageBox.Show(this, "Vui lòng mở file Excel trước!",
-            "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        UiMessage.Warn(this, "Vui lòng mở file Excel trước!");
         return false;
+    }
+
+    protected void UseAutoHeight()
+    {
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+    }
+
+    protected void OnUiThread(Action action)
+    {
+        if (IsHandleCreated) BeginInvoke(action);
+        else action();
     }
 }

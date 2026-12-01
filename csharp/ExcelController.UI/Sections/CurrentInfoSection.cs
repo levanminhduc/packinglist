@@ -5,39 +5,28 @@ namespace ExcelController.UI.Sections;
 
 public sealed class CurrentInfoSection : SectionBase
 {
-    private readonly Label _maHang = new() { AutoSize = true, Padding = new Padding(0, 7, 0, 0) };
-    private readonly Label _po = new() { AutoSize = true, Padding = new Padding(0, 7, 0, 0) };
-    private readonly Label _color = new() { AutoSize = true, Padding = new Padding(0, 7, 0, 0) };
+    private readonly Label _maHang = UiControls.ValueLabel();
+    private readonly Label _po = UiControls.ValueLabel();
+    private readonly Label _color = UiControls.ValueLabel();
 
-    public CurrentInfoSection(SectionContext context) : base(context, "Thông Tin Hiện Tại")
+    public CurrentInfoSection(SectionContext context) : base(context, "Thông tin hiện tại")
     {
-        Height = 78;
+        UseAutoHeight();
 
-        var row = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-        };
-        row.Controls.Add(Caption("Mã Hàng:"));
+        var row = UiControls.Row();
+        row.Controls.Add(UiControls.Caption("Mã hàng:"));
         row.Controls.Add(_maHang);
-        row.Controls.Add(Caption("PO:", 32));
+        row.Controls.Add(UiControls.Caption("PO:"));
         row.Controls.Add(_po);
-        row.Controls.Add(Caption("Màu:", 32));
+        row.Controls.Add(UiControls.Caption("Màu:"));
         row.Controls.Add(_color);
         Controls.Add(row);
 
-        State.WorkbookChanged += (_, _) => BeginInvoke(RefreshLabels);
+        State.WorkbookChanged += (_, _) => OnUiThread(RefreshLabels);
+        State.HeaderChanged += (_, _) => OnUiThread(RefreshLabels);
 
         RefreshLabels();
     }
-
-    private static Label Caption(string text, int left = 0) => new()
-    {
-        Text = text,
-        AutoSize = true,
-        Padding = new Padding(left, 7, 6, 0),
-    };
 
     public override Task OnWorkbookChangedAsync() => ReloadAsync();
 
@@ -57,8 +46,9 @@ public sealed class CurrentInfoSection : SectionBase
                 "session.get_header_info", new { });
             State.SetHeader(info.po, info.color);
         }
-        catch (RpcException)
+        catch (RpcException error)
         {
+            SetStatus("Không đọc được PO/Màu: " + error.Message);
         }
 
         RefreshLabels();
@@ -71,10 +61,26 @@ public sealed class CurrentInfoSection : SectionBase
         Fill(_color, State.Color);
     }
 
-    private static void Fill(Label label, string value)
+    private void Fill(Label label, string value)
     {
-        var empty = string.IsNullOrEmpty(value);
-        label.Text = empty ? "Chưa mở file" : value;
-        label.ForeColor = empty ? Color.Gray : Color.Blue;
+        if (!State.HasWorkbook)
+        {
+            Show(label, "Chưa mở file", UiTheme.Muted, FontStyle.Regular);
+        }
+        else if (string.IsNullOrEmpty(value))
+        {
+            Show(label, "(trống)", UiTheme.Muted, FontStyle.Regular);
+        }
+        else
+        {
+            Show(label, value, UiTheme.Value, FontStyle.Bold);
+        }
+    }
+
+    private void Show(Label label, string text, Color color, FontStyle style)
+    {
+        label.Text = text;
+        label.ForeColor = color;
+        if (label.Font.Style != style) label.Font = new Font(Font, style);
     }
 }

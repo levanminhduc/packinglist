@@ -8,35 +8,31 @@ public sealed class SheetSection : SectionBase
     {
         DropDownStyle = ComboBoxStyle.DropDownList,
         Width = 220,
+        Anchor = AnchorStyles.Left,
     };
-    private readonly Button _reloadButton = new() { Text = "🔄 Reload", Width = 110, Height = 30 };
-    private readonly Button _copyButton = new() { Text = "📋 Copy Sheet", Width = 140, Height = 30 };
-    private readonly Button _renameButton = new() { Text = "✏ Đổi Tên", Width = 110, Height = 30 };
+    private readonly Button _reloadButton = UiControls.Button(
+        "&Tải lại", "Tải lại danh sách sheet từ file Excel (Alt+T)");
+    private readonly Button _copyButton = UiControls.Button(
+        "&Sao chép sheet", "Sao chép sheet hiện tại sang sheet mới và xóa số lượng (Alt+S)");
+    private readonly Button _renameButton = UiControls.Button(
+        "Đổi tê&n", "Đổi tên sheet hiện tại (Alt+N)");
     private readonly Label _statusLabel = new()
     {
-        ForeColor = Color.Gray,
+        ForeColor = UiTheme.Muted,
         AutoSize = true,
-        Padding = new Padding(12, 7, 0, 0),
+        TextAlign = ContentAlignment.MiddleLeft,
+        Anchor = AnchorStyles.Left,
+        Margin = new Padding(12, 0, 0, 0),
     };
 
     private bool _suppressSheetEvent;
 
-    public SheetSection(SectionContext context) : base(context, "Chọn Sheet")
+    public SheetSection(SectionContext context) : base(context, "Chọn sheet")
     {
-        Height = 78;
+        UseAutoHeight();
 
-        var row = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-        };
-        row.Controls.Add(new Label
-        {
-            Text = "Sheet:",
-            AutoSize = true,
-            Padding = new Padding(0, 7, 6, 0),
-        });
+        var row = UiControls.Row();
+        row.Controls.Add(UiControls.Caption("Sheet:"));
         row.Controls.Add(_sheetBox);
         row.Controls.Add(_reloadButton);
         row.Controls.Add(_copyButton);
@@ -49,10 +45,12 @@ public sealed class SheetSection : SectionBase
         _renameButton.Click += async (_, _) => await RenameSheetAsync();
         _sheetBox.SelectedIndexChanged += async (_, _) => await SwitchSheetAsync();
 
-        State.WorkbookChanged += (_, _) => BeginInvoke(RefreshSheetList);
+        State.WorkbookChanged += (_, _) => OnUiThread(RefreshSheetList);
 
         RefreshEnabled();
     }
+
+    public Func<string, Task>? SheetCopied { get; set; }
 
     public override void SetBusy(bool busy)
     {
@@ -78,6 +76,19 @@ public sealed class SheetSection : SectionBase
         _renameButton.Enabled = open;
     }
 
+    private void SelectCurrentSheet()
+    {
+        _suppressSheetEvent = true;
+        try
+        {
+            if (State.CurrentSheet is not null) _sheetBox.SelectedItem = State.CurrentSheet;
+        }
+        finally
+        {
+            _suppressSheetEvent = false;
+        }
+    }
+
     private void RefreshSheetList()
     {
         _suppressSheetEvent = true;
@@ -98,20 +109,14 @@ public sealed class SheetSection : SectionBase
         RefreshEnabled();
     }
 
-    private async Task ReloadSheetsAsync()
+    private Task ReloadSheetsAsync() => RunGuardedAsync(async () =>
     {
-        using var lease = Gate.TryEnter();
-        if (lease is null) return;
-
-        await UiError.GuardAsync(this, async () =>
-        {
-            var result = await Context.Backend.Client.CallAsync<SheetListResult>(
-                "session.reload_sheets", new { });
-            State.SetSheetNames(result.sheet_names);
-            State.SetCurrentSheet(result.current_sheet);
-            SetStatus("Đã tải lại danh sách sheet");
-        });
-    }
+        var result = await Context.Backend.Client.CallAsync<SheetListResult>(
+            "session.reload_sheets", new { });
+        State.SetSheetNames(result.sheet_names);
+        State.SetCurrentSheet(result.current_sheet);
+        SetStatus("Đã tải lại danh sách sheet");
+    });
 
     private async Task CopySheetAsync()
     {
@@ -166,21 +171,19 @@ public sealed class SheetSection : SectionBase
             if (SheetCopied is not null) await SheetCopied(sheetName);
             if (Context.SheetChanged is not null) await Context.SheetChanged();
 
-            SetStatus($"Đã copy → '{sheetName}' | Xóa {prepared.cleared_count} ô số lượng");
+            SetStatus($"Đã sao chép sang '{sheetName}' | Xóa {prepared.cleared_count} ô số lượng");
         });
     }
 
     private async Task RenameSheetAsync()
     {
+        if (!RequireWorkbook()) return;
         if (State.CurrentSheet is not string currentSheet) return;
 
         using var dialog = new Dialogs.SheetRenameDialog(currentSheet, State.SheetNames);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
-        using var lease = Gate.TryEnter();
-        if (lease is null) return;
-
-        await UiError.GuardAsync(this, async () =>
+        await RunGuardedAsync(async () =>
         {
             var result = await Context.Backend.Client.CallAsync<SheetListResult>(
                 "session.rename_sheet",
@@ -198,17 +201,14 @@ public sealed class SheetSection : SectionBase
         if (_sheetBox.SelectedItem is not string sheetName) return;
         if (sheetName == State.CurrentSheet) return;
 
-        using var lease = Gate.TryEnter();
-        if (lease is null) return;
-
-        await UiError.GuardAsync(this, async () =>
+        await RunGuardedAsync(async () =>
         {
             var result = await Context.Backend.Client.CallAsync<SwitchSheetResult>(
                 "session.switch_sheet", new { sheet_name = sheetName });
             State.SetCurrentSheet(result.current_sheet);
             if (Context.SheetChanged is not null) await Context.SheetChanged();
         });
-    }
 
-    public Func<string, Task>? SheetCopied { get; set; }
+        if (State.CurrentSheet != sheetName) SelectCurrentSheet();
+    }
 }

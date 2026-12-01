@@ -22,6 +22,9 @@
 - [build] Module mới trong `python/backend/` hoặc `python/excel_automation/` phải thêm vào `hiddenimports` của `python/excel_backend.spec`, không thì exe thiếu module — python/excel_backend.spec · brain-init · 2026-12-01
 - [lint] Repo không có cấu hình lint/format/typecheck nào cho Python lẫn C# (không pyproject, ruff, .editorconfig) — gốc repo · brain-init · 2026-12-01
 
+- [test-cs] Test UI chạy control WinForms trên nhiều luồng STA song song: component static dùng chung (ToolTip) làm `dotnet test` treo vô hạn, nên `UiControls.ToolTips` là `[ThreadStatic]`. Tìm test treo bằng `dotnet test ... --blame-hang --blame-hang-timeout 60s`, và ghi output ra file thay vì pipe vào `head` — csharp/ExcelController.UI/UiControls.cs:15 · F-013 S6 · 2026-12-01
+- [test-cs] `UiConsistencyTests` coi nút chính là đúng các Button nằm trong `ActionsSection` (2 nút) và đòi mọi nút khác trên MainForm cùng một chiều cao, mnemonic `&` không trùng (đang dùng C T S N I H B L P X); `FileSection` phải có đúng 1 Label — csharp/ExcelController.UI.Tests/UiConsistencyTests.cs · F-013 S1 · 2026-12-01
+
 ## Bẫy trong code
 - [rpc] Timeout hai đầu khác nhau: C# cắt mọi lệnh ở 120s, Python cắt lệnh thường ở 100s (COM_BUSY) và không giới hạn với LONG_RUNNING_METHODS — csharp/ExcelController.Ipc/RpcClient.cs:32, python/backend/rpc_server.py, com_worker.py (dòng cũ rpc_server.py:19,201) · brain-init · 2026-12-01
 - [rpc] Sidecar xử lý tuần tự, kể cả `sidecar.ping`; job bị COM_BUSY bỏ vẫn chạy tiếp nếu đã bắt đầu — python/backend/rpc_server.py, com_worker.py (dòng cũ rpc_server.py:64,198) · brain-init · 2026-12-01
@@ -36,6 +39,12 @@
 - [config] `SizeFilterConfig`, `DialogConfigManager` dùng `DEFAULT_CONFIG.copy()` nông: sửa giá trị là sửa luôn mặc định của class — python/excel_automation/config/size_filter_config.py:35 · brain-init · 2026-12-01
 - [config] `config.set` gọi setter theo thứ tự key, mỗi setter tự lưu và tự kiểm tra start_row < end_row hiện tại — python/backend/session/ (dòng cũ excel_session.py:573,) python/excel_automation/config/size_filter_config.py:76 · brain-init · 2026-12-01
 - [import] `RpcError`, `SIDECAR_VERSION` ở `python/backend/errors.py`; `ComWorker` và hằng số retry ở `com_worker.py` (test patch `backend.com_worker.MAX_RETRY_SECONDS`); `rpc_server` vẫn re-export `RpcError` — python/backend/errors.py:6 · F-012 · 2026-12-01
+
+- [ui] `AppState.SetHeader` không phát `WorkbookChanged`; PO/Màu vẽ lại qua `HeaderChanged`. Handler của AppState có thể chạy trước khi control có Handle → dùng `SectionBase.OnUiThread` — csharp/ExcelController.UI/AppState.cs, Sections/SectionBase.cs:73 · F-013 S4 · 2026-12-01
+- [ui] `DialogBase` đặt `AutoSize` cho form: dialog con xếp nội dung vào `Body`, không đặt `ClientSize`. Section một dòng gọi `UseAutoHeight()`; `SizeListSection` và `BoxInfoSection` thì không (chúng lấp đầy hàng) — csharp/ExcelController.UI/Dialogs/DialogBase.cs, Sections/SectionBase.cs:67 · F-013 S3, S7 · 2026-12-01
+- [ui] Lưu tự động gọi `quantity.allocate` rồi `quantity.auto_save` trong cùng một lease; gõ chen giữa hai lệnh thì `_editVersion` lệch và lần lưu được hẹn lại (khớp sau cùng, không phải luôn khớp). `RunImportAsync` phải gọi `DiscardPendingEdits` trước `pdf.apply_import` và `WorkbookChanged` TRƯỚC `ShowResult`, nếu không lần lưu đang chờ ghi số cũ đè lên dữ liệu vừa nhập — csharp/ExcelController.UI/Sections/SizeListSection.cs, ActionsSection.cs · F-013 verifier · 2026-12-01
+- [ui] `session.rename_sheet` đổi `State.CurrentSheet` nhưng không gọi `SheetChanged` (vẫn là sheet đó): đừng dùng tên sheet để nhận biết ngữ cảnh đã đổi — csharp/ExcelController.UI/Sections/SheetSection.cs:192 · F-013 verifier vòng 2 · 2026-12-01
+- [edit] `csharp/ExcelController.UI/Dto/SessionDto.cs` là LF, các file UI khác CRLF; Write/Edit nhiều dòng làm rơi CR → chuẩn hóa lại bằng sed (bỏ CR cuối dòng rồi thêm lại). `sed -i` với mẫu kết thúc `\r$` không khớp trong Git Bash — F-013 S3, S5 · 2026-12-01
 
 ## Khác
 - [env] `python3` trong Git Bash trỏ tới stub WindowsApps và treo; luôn gọi `"$LOCALAPPDATA/miniconda3/python.exe"` — F-012 S1 · 2026-12-01

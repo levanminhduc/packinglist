@@ -6,6 +6,8 @@ namespace ExcelController.UI.Sections;
 public sealed class SizeListSection : SectionBase, ISizeSelection
 {
     private const int AutoSaveDelayMs = 10000;
+    private const int AutoSaveRetryMs = 1000;
+    private const int SummaryDelayMs = 300;
     private const int Columns = 5;
     private const int CellHeight = 32;
 
@@ -19,42 +21,44 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
     private readonly Dictionary<string, CheckBox> _checkBoxes = new();
     private readonly Dictionary<string, TextBox> _entries = new();
 
-    private readonly Button _selectAllButton = new() { Text = "✓ Chọn tất cả", Width = 130, Height = 30 };
-    private readonly Button _clearAllButton = new() { Text = "✗ Bỏ chọn tất cả", Width = 150, Height = 30 };
-    private readonly Button _refreshButton = new() { Text = "🔄 Refresh Số Liệu", Width = 170, Height = 30 };
-    private readonly Label _countLabel = new()
-    {
-        Text = "Chưa quét sizes",
-        ForeColor = Color.Gray,
-        AutoSize = true,
-        Padding = new Padding(16, 7, 0, 0),
-    };
+    private readonly Button _selectAllButton = UiControls.Button(
+        "C&họn tất cả", "Tick tất cả size trong danh sách (Alt+H)");
+    private readonly Button _clearAllButton = UiControls.Button(
+        "&Bỏ chọn tất cả", "Bỏ tick tất cả size (Alt+B)");
+    private readonly Button _refreshButton = UiControls.Button(
+        "&Làm mới số liệu", "Đọc lại size, số lượng và layout thùng từ Excel (Alt+L)");
+    private readonly Label _countLabel = UiControls.ValueLabel();
+    private readonly Label _saveLabel = UiControls.ValueLabel();
     private readonly Label _layoutWarning = new()
     {
         Dock = DockStyle.Top,
         Height = 22,
-        ForeColor = Color.FromArgb(198, 40, 40),
+        ForeColor = UiTheme.Danger,
         Visible = false,
     };
 
     private readonly System.Windows.Forms.Timer _autoSaveTimer = new() { Interval = AutoSaveDelayMs };
+    private readonly System.Windows.Forms.Timer _summaryTimer = new() { Interval = SummaryDelayMs };
     private List<string> _renderedSizes = new();
     private int? _itemsPerBox;
     private bool _suppressChangeEvents;
+    private bool _dirty;
+    private long _editVersion;
+    private string? _editFile;
 
-    public SizeListSection(SectionContext context) : base(context, "Chọn Sizes để Hiển thị")
+    public SizeListSection(SectionContext context) : base(context, "Size và số lượng")
     {
-        var bar = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            Height = 38,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-        };
+        _countLabel.Text = "Chưa quét size";
+        _countLabel.ForeColor = UiTheme.Muted;
+        _countLabel.Margin = new Padding(16, 0, 16, 0);
+
+        var bar = UiControls.Row();
+        bar.Dock = DockStyle.Top;
         bar.Controls.Add(_selectAllButton);
         bar.Controls.Add(_clearAllButton);
         bar.Controls.Add(_refreshButton);
         bar.Controls.Add(_countLabel);
+        bar.Controls.Add(_saveLabel);
 
         for (var i = 0; i < Columns; i++)
         {
@@ -69,17 +73,30 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         _clearAllButton.Click += (_, _) => SetAllChecked(false);
         _refreshButton.Click += async (_, _) => await RunGuardedAsync(ReloadCoreAsync);
         _autoSaveTimer.Tick += async (_, _) => await AutoSaveAsync();
+        _summaryTimer.Tick += async (_, _) => await RefreshSummaryAsync();
 
-        State.SizesChanged += (_, _) => BeginInvoke(() =>
+        State.SizesChanged += (_, _) => OnUiThread(() =>
         {
             if (_renderedSizes.SequenceEqual(State.Sizes)) return;
             RebuildRows(State.Sizes);
         });
+        State.WorkbookChanged += (_, _) => OnUiThread(() =>
+        {
+            if (!State.HasWorkbook) ResetPendingWork();
+        });
     }
 
-    public override Task OnWorkbookChangedAsync() => ReloadCoreAsync();
+    public override Task OnWorkbookChangedAsync()
+    {
+        ResetPendingWork();
+        return ReloadCoreAsync();
+    }
 
-    public override Task OnSheetChangedAsync() => ReloadCoreAsync();
+    public override Task OnSheetChangedAsync()
+    {
+        ResetPendingWork();
+        return ReloadCoreAsync();
+    }
 
     public override void SetBusy(bool busy)
     {
@@ -96,21 +113,7 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
 
     public Task ReloadAsync() => RunGuardedAsync(ReloadCoreAsync);
 
-    public void StopAutoSave() => _autoSaveTimer.Stop();
-
-    private void SetAllChecked(bool value)
-    {
-        _suppressChangeEvents = true;
-        try
-        {
-            foreach (var check in _checkBoxes.Values) check.Checked = value;
-        }
-        finally
-        {
-            _suppressChangeEvents = false;
-        }
-        OnInputChanged();
-    }
+    public void DiscardPendingEdits() => ResetPendingWork();
 
     public void LoadFromExcel(IReadOnlyList<string> sizes, IReadOnlyDictionary<string, int> quantities)
     {
@@ -130,6 +133,32 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         {
             _suppressChangeEvents = false;
         }
+
+        ResetPendingWork();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _autoSaveTimer.Dispose();
+            _summaryTimer.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    private void SetAllChecked(bool value)
+    {
+        _suppressChangeEvents = true;
+        try
+        {
+            foreach (var check in _checkBoxes.Values) check.Checked = value;
+        }
+        finally
+        {
+            _suppressChangeEvents = false;
+        }
+        OnInputChanged();
     }
 
     private void RebuildRows(IReadOnlyList<string> sizes, bool keepInput = true)
@@ -158,7 +187,7 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
                 _grid.Controls.Add(new Label
                 {
                     Text = "Không tìm thấy size nào",
-                    ForeColor = Color.Red,
+                    ForeColor = UiTheme.Danger,
                     AutoSize = true,
                     Padding = new Padding(4, 8, 0, 0),
                 }, 0, 0);
@@ -170,38 +199,11 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
             for (var index = 0; index < sizes.Count; index++)
             {
                 var size = sizes[index];
-
-                var check = new CheckBox
-                {
-                    Text = size,
-                    Checked = checkedSizes.Contains(size),
-                    AutoSize = false,
-                    Width = 74,
-                    Height = 26,
-                    Margin = new Padding(0, 2, 4, 0),
-                };
-                check.CheckedChanged += (_, _) => OnInputChanged();
-
-                var entry = new TextBox { Width = 56, Margin = new Padding(0, 2, 0, 0) };
-                if (typed.TryGetValue(size, out var previous)) entry.Text = previous;
-                entry.TextChanged += (_, _) => OnInputChanged();
-
-                var cell = new FlowLayoutPanel
-                {
-                    AutoSize = false,
-                    Dock = DockStyle.Fill,
-                    Height = CellHeight,
-                    FlowDirection = FlowDirection.LeftToRight,
-                    WrapContents = false,
-                    Margin = new Padding(2),
-                };
-                cell.Controls.Add(check);
-                cell.Controls.Add(entry);
-
+                var cell = BuildCell(
+                    size,
+                    checkedSizes.Contains(size),
+                    typed.TryGetValue(size, out var previous) ? previous : "");
                 _grid.Controls.Add(cell, index % Columns, index / Columns);
-
-                _checkBoxes[size] = check;
-                _entries[size] = entry;
             }
 
             for (var row = 0; row < _grid.RowCount; row++)
@@ -216,18 +218,79 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         }
     }
 
+    private Control BuildCell(string size, bool isChecked, string quantity)
+    {
+        var check = new CheckBox
+        {
+            Text = size,
+            Checked = isChecked,
+            AutoSize = false,
+            Width = 74,
+            Height = 26,
+            Margin = new Padding(0, 2, 4, 0),
+        };
+        check.CheckedChanged += (_, _) => OnInputChanged();
+
+        var entry = new TextBox
+        {
+            Width = 56,
+            Margin = new Padding(0, 2, 0, 0),
+            Text = quantity,
+        };
+        entry.TextChanged += (_, _) => OnInputChanged();
+
+        var cell = new FlowLayoutPanel
+        {
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            Height = CellHeight,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(2),
+        };
+        cell.Controls.Add(check);
+        cell.Controls.Add(entry);
+
+        _checkBoxes[size] = check;
+        _entries[size] = entry;
+        return cell;
+    }
+
     private void UpdateCountLabel(int count)
     {
-        _countLabel.Text = count == 0 ? "0 sizes" : $"Tìm thấy {count} sizes";
-        _countLabel.ForeColor = count == 0 ? Color.Red : Color.FromArgb(46, 125, 50);
+        _countLabel.Text = count == 0 ? "0 size" : $"Tìm thấy {count} size";
+        _countLabel.ForeColor = count == 0 ? UiTheme.Danger : UiTheme.Success;
+    }
+
+    private void ShowSaveState(string text, Color color)
+    {
+        _saveLabel.Text = text;
+        _saveLabel.ForeColor = color;
+    }
+
+    private void ResetPendingWork()
+    {
+        _autoSaveTimer.Stop();
+        _summaryTimer.Stop();
+        _dirty = false;
+        ShowSaveState("", UiTheme.Muted);
     }
 
     private void OnInputChanged()
     {
         if (_suppressChangeEvents) return;
+
+        _editVersion++;
+        _dirty = true;
+        _editFile = State.FilePath;
+        ShowSaveState("Chưa lưu", UiTheme.Info);
+
         _autoSaveTimer.Stop();
+        _autoSaveTimer.Interval = AutoSaveDelayMs;
         _autoSaveTimer.Start();
-        _ = RefreshSummaryAsync();
+
+        _summaryTimer.Stop();
+        _summaryTimer.Start();
     }
 
     private async Task ReloadCoreAsync()
@@ -246,7 +309,7 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         _layoutWarning.Visible = !layout.scan_ok;
         _layoutWarning.Text = layout.scan_ok
             ? ""
-            : "⚠ Chưa đọc được layout thùng - hãy bấm 🔄 Refresh Số Liệu trước khi ghi.";
+            : "Chưa đọc được layout thùng - hãy bấm Làm mới số liệu.";
 
         var perBox = await Context.Backend.Client.CallAsync<ItemsPerBoxResult>(
             "quantity.read_items_per_box", new { });
@@ -258,14 +321,23 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
 
     private async Task RefreshSummaryAsync()
     {
-        using var lease = Gate.TryEnter();
-        if (lease is null) return;
+        _summaryTimer.Stop();
+        if (!State.HasWorkbook) return;
+
+        using var lease = Gate.TryEnterQuiet();
+        if (lease is null)
+        {
+            _summaryTimer.Start();
+            return;
+        }
+
         try
         {
             await RefreshSummaryCoreAsync();
         }
-        catch (RpcException)
+        catch (RpcException error)
         {
+            SetStatus($"Không tính được số thùng: {error.Message}");
         }
     }
 
@@ -283,21 +355,70 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
     private async Task AutoSaveAsync()
     {
         _autoSaveTimer.Stop();
-        if (!State.HasWorkbook) return;
+        if (!State.HasWorkbook || !_dirty) return;
 
-        using var lease = Gate.TryEnter();
-        if (lease is null) return;
+        if (_editFile != State.FilePath)
+        {
+            ResetPendingWork();
+            SetStatus("Đã bỏ số lượng chưa lưu vì đã mở file khác");
+            return;
+        }
+
+        using var lease = Gate.TryEnterQuiet();
+        if (lease is null)
+        {
+            _autoSaveTimer.Interval = AutoSaveRetryMs;
+            _autoSaveTimer.Start();
+            return;
+        }
+
+        var version = _editVersion;
+        ShowSaveState("Đang lưu...", UiTheme.Muted);
 
         try
         {
+            await RefreshSummaryCoreAsync();
+
             var result = await Context.Backend.Client.CallAsync<AutoSaveResult>(
                 "quantity.auto_save",
                 new { selected_sizes = SelectedSizes(), raw_quantities = RawQuantities() });
 
             if (result.status is not null) SetStatus(result.status);
+            ShowSaveOutcome(result, version);
         }
-        catch (RpcException)
+        catch (RpcException error)
         {
+            ShowSaveState("Lưu tự động lỗi - sẽ thử lại", UiTheme.Danger);
+            SetStatus($"Lưu tự động lỗi: {error.Message}");
+            if (version == _editVersion)
+            {
+                _autoSaveTimer.Interval = AutoSaveDelayMs;
+                _autoSaveTimer.Start();
+            }
         }
+    }
+
+    private void ShowSaveOutcome(AutoSaveResult result, long version)
+    {
+        if (version != _editVersion)
+        {
+            ShowSaveState("Chưa lưu", UiTheme.Info);
+            return;
+        }
+
+        if (result.saved)
+        {
+            _dirty = false;
+            ShowSaveState($"Đã lưu lúc {DateTime.Now:HH:mm}", UiTheme.Success);
+            return;
+        }
+
+        if (result.status is null)
+        {
+            ShowSaveState("Chưa lưu - cần chọn size và nhập số lượng", UiTheme.Info);
+            return;
+        }
+
+        ShowSaveState("Chưa lưu - xem thanh trạng thái", UiTheme.Danger);
     }
 }

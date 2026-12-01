@@ -1,67 +1,73 @@
 namespace ExcelController.UI.Dialogs;
 
-public sealed class StepProgressDialog : Form
+public sealed class StepProgressDialog : DialogBase
 {
+    private const int ContentWidth = 440;
+
     private readonly IReadOnlyList<string> _steps;
     private readonly List<Label> _labels = new();
-    private readonly ProgressBar _bar = new() { Dock = DockStyle.Top, Height = 20, Maximum = 100 };
-    private readonly Label _errorLabel = new()
+    private readonly ProgressBar _bar = new()
     {
-        Dock = DockStyle.Top,
-        AutoSize = false,
-        Height = 48,
-        ForeColor = Color.FromArgb(198, 40, 40),
-        Visible = false,
+        Width = ContentWidth,
+        Height = 20,
+        Maximum = 100,
+        Margin = new Padding(0, UiTheme.RowGap, 0, UiTheme.RowGap),
     };
-    private readonly Button _retryButton = new() { Text = "Thử lại từ bước lỗi", Width = 170, Height = 30, Visible = false };
-    private readonly Button _closeButton = new() { Text = "Đóng", Width = 100, Height = 30, Visible = false };
+    private readonly Label _messageLabel = new()
+    {
+        AutoSize = true,
+        MaximumSize = new Size(ContentWidth, 0),
+        Visible = false,
+        Margin = new Padding(0, 0, 0, UiTheme.RowGap / 2),
+    };
+    private readonly Button _retryButton = UiControls.Button(
+        "&Thử lại từ bước lỗi", "Chạy lại từ bước bị lỗi", ButtonKind.Dialog);
+    private readonly Button _closeButton = UiControls.Button(
+        "Đóng", "Đóng hộp thoại", ButtonKind.Dialog);
 
     private int _currentStep;
 
-    public StepProgressDialog(string title, IReadOnlyList<string> steps)
+    public StepProgressDialog(string title, IReadOnlyList<string> steps) : base(title)
     {
         _steps = steps;
-
-        Text = title;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(460, 120 + steps.Count * 26);
         ControlBox = false;
 
-        var buttons = new FlowLayoutPanel
+        var content = new TableLayoutPanel
         {
-            Dock = DockStyle.Bottom,
-            Height = 44,
-            FlowDirection = FlowDirection.RightToLeft,
-            Padding = new Padding(8),
+            ColumnCount = 1,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
         };
-        buttons.Controls.Add(_closeButton);
-        buttons.Controls.Add(_retryButton);
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-        var list = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 12, 8) };
-        for (var i = steps.Count - 1; i >= 0; i--)
+        foreach (var step in steps)
         {
             var label = new Label
             {
-                Dock = DockStyle.Top,
-                Height = 26,
-                Text = $"  ⬚  {steps[i]}",
-                ForeColor = Color.Gray,
-                AutoSize = false,
+                AutoSize = true,
+                Text = "[  ]  " + step,
+                ForeColor = UiTheme.Muted,
+                Margin = new Padding(0, 2, 0, 2),
             };
-            _labels.Insert(0, label);
-            list.Controls.Add(label);
+            _labels.Add(label);
+            content.Controls.Add(label);
         }
+
+        content.Controls.Add(_bar);
+        content.Controls.Add(_messageLabel);
+
+        Body.RowCount = 1;
+        Body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Body.Controls.Add(content, 0, 0);
+        Body.SetColumnSpan(content, 2);
+
+        _retryButton.Visible = false;
+        _closeButton.Visible = false;
+        ButtonBar.Controls.Add(_closeButton);
+        ButtonBar.Controls.Add(_retryButton);
 
         _retryButton.Click += (_, _) => RetryRequested?.Invoke(this, _currentStep);
         _closeButton.Click += (_, _) => Close();
-
-        Controls.Add(list);
-        Controls.Add(_errorLabel);
-        Controls.Add(_bar);
-        Controls.Add(buttons);
     }
 
     public event EventHandler<int>? RetryRequested;
@@ -71,8 +77,8 @@ public sealed class StepProgressDialog : Form
         if (index < 0 || index >= _labels.Count) return;
         _currentStep = index;
         for (var i = 0; i < index; i++) MarkDone(i);
-        _labels[index].Text = $"  🔄  Đang {_steps[index].ToLowerInvariant()}...";
-        _labels[index].ForeColor = Color.FromArgb(21, 101, 192);
+        _labels[index].Text = $"[>]  Đang {_steps[index].ToLowerInvariant()}...";
+        _labels[index].ForeColor = UiTheme.Info;
         _bar.Value = Math.Min(100, index * 100 / Math.Max(1, _steps.Count));
         Refresh();
     }
@@ -87,8 +93,8 @@ public sealed class StepProgressDialog : Form
     private void MarkDone(int index)
     {
         if (index < 0 || index >= _labels.Count) return;
-        _labels[index].Text = $"  ✅  {_steps[index]}";
-        _labels[index].ForeColor = Color.FromArgb(46, 125, 50);
+        _labels[index].Text = "[x]  " + _steps[index];
+        _labels[index].ForeColor = UiTheme.Success;
     }
 
     public void Finish()
@@ -98,20 +104,36 @@ public sealed class StepProgressDialog : Form
         Refresh();
     }
 
+    public void ShowResult(string message, bool warning)
+    {
+        Finish();
+        ShowMessage(message, warning ? UiTheme.Danger : UiTheme.Value);
+        _retryButton.Visible = false;
+        _closeButton.Visible = true;
+        ControlBox = true;
+    }
+
     public void ShowError(int step, string message, bool canRetry)
     {
         _currentStep = step;
         if (step >= 0 && step < _labels.Count)
         {
-            _labels[step].Text = $"  ❌  {_steps[step]}";
-            _labels[step].ForeColor = Color.FromArgb(198, 40, 40);
+            _labels[step].Text = "[!]  " + _steps[step];
+            _labels[step].ForeColor = UiTheme.Danger;
         }
 
-        _errorLabel.Text = message;
-        _errorLabel.Visible = true;
+        ShowMessage(message, UiTheme.Danger);
         _retryButton.Visible = canRetry;
         _closeButton.Visible = true;
         ControlBox = true;
+    }
+
+    private void ShowMessage(string message, Color color)
+    {
+        _messageLabel.Text = message;
+        _messageLabel.ForeColor = color;
+        _messageLabel.Visible = true;
+        PerformLayout();
         Refresh();
     }
 }
