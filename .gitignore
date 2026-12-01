@@ -47,13 +47,9 @@ htmlcov/
 *.log
 
 # Data files
-data/input/*
-data/output/*
-data/backup/*
-!data/input/.gitkeep
-!data/output/.gitkeep
-!data/backup/.gitkeep
-!data/templates/.gitkeep
+data/input/
+data/output/
+data/backup/
 
 # Logs
 logs/*
@@ -67,3 +63,18 @@ logs/*
 Thumbs.db
 .DS_Store
 
+.claude/settings.local.json
+
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+
+# Runtime cache
+data/cache/
+
+# Du lieu khach o goc repo
+/*.xlsx
+/*.xls
+/*.pdf

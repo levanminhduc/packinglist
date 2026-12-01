@@ -1,0 +1,293 @@
+using ExcelController.Ipc;
+using ExcelController.UI.Dto;
+using ExcelController.UI.Sections;
+
+namespace ExcelController.UI;
+
+public sealed class MainForm : Form
+{
+    private const int PollIntervalMs = 3000;
+
+    private readonly AppState _state = new();
+    private readonly BusyGate _gate = new();
+    private readonly BackendConnection _backend = new();
+    private readonly UiSettings _settings = UiSettings.Load();
+
+    private readonly TableLayoutPanel _body = new()
+    {
+        Dock = DockStyle.Fill,
+        ColumnCount = 1,
+        RowCount = 7,
+        Padding = new Padding(10, 10, 10, 4),
+    };
+    private readonly StatusStrip _statusStrip = new();
+    private readonly ToolStripStatusLabel _statusLabel = new()
+    {
+        Spring = true,
+        TextAlign = ContentAlignment.MiddleLeft,
+    };
+    private readonly System.Windows.Forms.Timer _pollTimer = new() { Interval = PollIntervalMs };
+    private readonly List<ISection> _sections = new();
+
+    private SectionContext _context = null!;
+    private FileSection _fileSection = null!;
+    private SheetSection _sheetSection = null!;
+    private FilterConfigSection _configSection = null!;
+    private CurrentInfoSection _infoSection = null!;
+    private ActionsSection _actionsSection = null!;
+    private SizeListSection _sizeSection = null!;
+    private BoxInfoSection _boxSection = null!;
+
+    private bool _shuttingDown;
+
+    public MainForm()
+    {
+        Text = "Excel Realtime Controller";
+        MinimumSize = new Size(760, 640);
+        RestoreGeometry();
+
+        _statusStrip.Items.Add(_statusLabel);
+
+        BuildSections();
+
+        Controls.Add(_body);
+        Controls.Add(_statusStrip);
+
+        _gate.BusyChanged += (_, busy) => BeginInvoke(() => ApplyBusy(busy));
+        _pollTimer.Tick += async (_, _) => await PollAsync();
+
+        Load += async (_, _) => await StartBackendAsync();
+        FormClosing += MainForm_FormClosing;
+    }
+
+    public void SetStatus(string text) => _statusLabel.Text = text;
+
+    private void BuildSections()
+    {
+        _context = new SectionContext(_state, _backend, _gate, SetStatus)
+        {
+            WorkbookChanged = NotifyWorkbookChangedAsync,
+            SheetChanged = NotifySheetChangedAsync,
+        };
+
+        _fileSection = new FileSection(_context);
+        _sheetSection = new SheetSection(_context) { SheetCopied = CheckDuplicatesAfterCopyAsync };
+        _configSection = new FilterConfigSection(_context);
+        _infoSection = new CurrentInfoSection(_context);
+        _sizeSection = new SizeListSection(_context);
+        _boxSection = new BoxInfoSection(_context);
+
+        _context.Sizes = _sizeSection;
+        _context.BoxSummary = _boxSection;
+
+        _actionsSection = new ActionsSection(_context);
+
+        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
+        _body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, 170));
+
+        AddRow(_fileSection, 0);
+        AddRow(_sheetSection, 1);
+        AddRow(_configSection, 2);
+        AddRow(_infoSection, 3);
+        AddRow(_actionsSection, 4);
+        AddRow(_sizeSection, 5);
+        AddRow(_boxSection, 6);
+    }
+
+    private void AddRow(Control section, int row)
+    {
+        section.Margin = new Padding(0, 0, 0, 8);
+        _body.Controls.Add(section, 0, row);
+        if (section is ISection page) _sections.Add(page);
+    }
+
+    private async Task StartBackendAsync()
+    {
+        try
+        {
+            _backend.Start(PythonPath());
+            _backend.DiagnosticReceived += (_, line) => Console.Error.WriteLine(line);
+
+            await _backend.Client.CallAsync<string>("sidecar.ping", new { });
+            _state.Connected = true;
+            SetStatus("Sẵn sàng - Vui lòng chọn file Excel");
+            await _configSection.RefreshAsync();
+            _pollTimer.Start();
+        }
+        catch (RpcException error)
+        {
+            _state.Connected = false;
+            SetStatus("Không kết nối được tiến trình xử lý Excel");
+            UiError.Show(this, error);
+        }
+    }
+
+    private static string PythonPath()
+    {
+        var configured = Environment.GetEnvironmentVariable("EXCELCTL_PYTHON");
+        if (!string.IsNullOrWhiteSpace(configured)) return configured;
+
+        var miniconda = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "miniconda3", "python.exe");
+        return File.Exists(miniconda) ? miniconda : "python";
+    }
+
+    private void ApplyBusy(bool busy)
+    {
+        Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
+        foreach (var section in _sections) section.SetBusy(busy);
+    }
+
+    private async Task NotifyWorkbookChangedAsync()
+    {
+        foreach (var section in _sections)
+        {
+            await UiError.GuardAsync(this, section.OnWorkbookChangedAsync);
+        }
+    }
+
+    private async Task NotifySheetChangedAsync()
+    {
+        foreach (var section in _sections)
+        {
+            await UiError.GuardAsync(this, section.OnSheetChangedAsync);
+        }
+    }
+
+    private async Task CheckDuplicatesAfterCopyAsync(string newSheetName)
+    {
+        var result = await _backend.Client.CallAsync<DuplicatesResult>(
+            "size.detect_duplicates", new { });
+
+        if (result.duplicates.Count == 0) return;
+
+        var lines = result.duplicates
+            .Select(pair => $"  Size {pair.Key}: dòng {string.Join(", ", pair.Value)}");
+
+        var answer = MessageBox.Show(this,
+            $"Sheet '{newSheetName}' có {result.duplicates.Count} size bị trùng:\n\n" +
+            string.Join("\n", lines) +
+            "\n\nXóa các dòng trùng (giữ lại dòng đầu tiên của mỗi size)?",
+            "Size trùng sau khi copy sheet",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
+        if (answer != DialogResult.Yes)
+        {
+            SetStatus($"Sheet mới có {result.duplicates.Count} size trùng - chưa xử lý");
+            return;
+        }
+
+        var rows = result.duplicates.Values.SelectMany(r => r.Skip(1)).ToList();
+        var deleted = await _backend.Client.CallAsync<DeletedRowsResult>(
+            "size.delete_duplicate_rows", new { rows });
+        SetStatus($"Đã xóa {deleted.deleted_count} dòng trùng trên sheet mới");
+    }
+
+    private async Task PollAsync()
+    {
+        if (_shuttingDown || !_state.HasWorkbook) return;
+
+        using var lease = _gate.TryEnterQuiet();
+        if (lease is null) return;
+
+        try
+        {
+            var result = await _backend.Client.CallAsync<PollResult>("session.poll", new { });
+            if (result.workbook_alive == false)
+            {
+                ForgetTheClosedWorkbook();
+                return;
+            }
+            if (result.sheet_names is not null) _state.SetSheetNames(result.sheet_names);
+            if (result.sizes is not null) _state.SetSizes(result.sizes);
+        }
+        catch (RpcException error) when (error.Code is "SIDECAR_GONE")
+        {
+            _pollTimer.Stop();
+            _state.Connected = false;
+            SetStatus("Mất kết nối tiến trình xử lý Excel");
+        }
+        catch (RpcException error) when (
+            error.Code is "NO_WORKBOOK" or "WORKBOOK_GONE" or "EXCEL_GONE")
+        {
+            ForgetTheClosedWorkbook();
+        }
+        catch (RpcException)
+        {
+        }
+    }
+
+    private void ForgetTheClosedWorkbook()
+    {
+        _state.Clear();
+        SetStatus("Excel đã đóng file - Vui lòng mở lại file");
+    }
+
+    private void RestoreGeometry()
+    {
+        StartPosition = _settings.Left >= 0 && _settings.Top >= 0
+            ? FormStartPosition.Manual
+            : FormStartPosition.CenterScreen;
+
+        Size = new Size(_settings.Width, _settings.Height);
+        if (StartPosition == FormStartPosition.Manual)
+        {
+            Location = new Point(_settings.Left, _settings.Top);
+        }
+        if (_settings.Maximized) WindowState = FormWindowState.Maximized;
+    }
+
+    private void SaveGeometry()
+    {
+        _settings.Maximized = WindowState == FormWindowState.Maximized;
+        var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        _settings.Width = bounds.Width;
+        _settings.Height = bounds.Height;
+        _settings.Left = bounds.Left;
+        _settings.Top = bounds.Top;
+        _settings.LastFilePath = _state.FilePath ?? "";
+        _settings.Save();
+    }
+
+    private async void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (_shuttingDown) return;
+
+        var saveChanges = false;
+        if (_state.HasWorkbook)
+        {
+            var answer = MessageBox.Show(this,
+                "Bạn có muốn lưu thay đổi vào file Excel không?\n\n"
+                + "Yes: Lưu (Excel vẫn mở)\n"
+                + "No: Không lưu (Excel vẫn mở)\n"
+                + "Cancel: Hủy",
+                "Đóng ứng dụng",
+                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+
+            if (answer == DialogResult.Cancel)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            saveChanges = answer == DialogResult.Yes;
+        }
+
+        e.Cancel = true;
+        _shuttingDown = true;
+        _pollTimer.Stop();
+        SaveGeometry();
+        SetStatus("Đang nhả workbook (Excel vẫn mở)...");
+
+        await _backend.ShutdownAsync(saveChanges);
+        await _backend.DisposeAsync();
+
+        Close();
+    }
+}
