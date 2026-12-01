@@ -662,14 +662,27 @@ class FakeQuantitySheet:
 
     def __init__(self, values):
         self._values = values
-        self.UsedRange = SimpleNamespace(Columns=SimpleNamespace(Count=8))
+        self.UsedRange = SimpleNamespace(
+            Column=1,
+            Columns=SimpleNamespace(Count=8),
+        )
         self.Name = "GOC"
 
     def Cells(self, row, column):
         return SimpleNamespace(
+            Row=row,
+            Column=column,
             Value=self._values.get((row, column)),
             Formula=self._values.get(("f", row, column)),
         )
+
+    def Range(self, first, second):
+        row = first.Row
+        values = tuple(
+            self._values.get((row, column))
+            for column in range(first.Column, second.Column + 1)
+        )
+        return SimpleNamespace(Value=(values,))
 
 
 class TestQuantityReadCommands(unittest.TestCase):

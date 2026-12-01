@@ -31,13 +31,26 @@ class FakeSheet:
     def __init__(self, values=None, last_column=8, formulas=None):
         self._values = values or {}
         self._formulas = formulas or {}
-        self.UsedRange = SimpleNamespace(Columns=SimpleNamespace(Count=last_column))
+        self.UsedRange = SimpleNamespace(
+            Column=1,
+            Columns=SimpleNamespace(Count=last_column),
+        )
 
     def Cells(self, row, column):
         return SimpleNamespace(
+            Row=row,
+            Column=column,
             Value=self._values.get((row, column)),
             Formula=self._formulas.get((row, column)),
         )
+
+    def Range(self, first, second):
+        row = first.Row
+        values = tuple(
+            self._values.get((row, column))
+            for column in range(first.Column, second.Column + 1)
+        )
+        return SimpleNamespace(Value=(values,))
 
 
 class TestReadTotalQty(unittest.TestCase):

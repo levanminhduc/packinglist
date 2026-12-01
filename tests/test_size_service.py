@@ -32,11 +32,18 @@ class StubScanner:
 def fake_worksheet(used_first_column=1, used_column_count=38, broken=False):
     if broken:
         return SimpleNamespace()
+    last_column = used_first_column + used_column_count - 1
+
+    def cells(row, column):
+        return SimpleNamespace(End=lambda direction: SimpleNamespace(Column=last_column))
+
     return SimpleNamespace(
         UsedRange=SimpleNamespace(
             Column=used_first_column,
             Columns=SimpleNamespace(Count=used_column_count),
-        )
+        ),
+        Columns=SimpleNamespace(Count=16384),
+        Cells=cells,
     )
 
 

@@ -22,3 +22,4 @@
 | F-009 | Cấu hình cột/dòng size, nhớ kích thước dialog và thư mục chọn file gần nhất | DONE | configs, ui-csharp | +config.* (6 lệnh), +size_filter_config.json, +dialog_config.json | (legacy) |
 | F-010 | Thay UI tkinter bằng C# WinForms + sidecar Python JSON-RPC (nhánh refactor/csharp-ui-sidecar, chưa merge main) | IN_PROGRESS | ui-csharp, ipc-csharp, rpc-server, command-registry, build | +giao thức JSON-RPC stdio, +sidecar.ping/version/shutdown, +progress | (legacy) |
 | F-011 | Viewer Excel chỉ đọc + validation (tkinter) | DONE | viewer-tk, generic-excel | — | (legacy) |
+| F-012 | Tái cấu trúc thư mục (csharp/ + python/), xóa code cũ, chia gói con, không đổi hành vi | IN_PROGRESS | mọi module Python, ipc-csharp, build, tests | ~BackendLocator (dev path, owner F-010), ~excel_backend.spec, ~build_csharp.ps1, −viewer-tk, −generic-excel, −cli-scripts | features/F-012-tai-cau-truc-thu-muc.md |

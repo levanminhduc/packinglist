@@ -1,0 +1,75 @@
+# Run report — F-012 Tái cấu trúc thư mục và dọn code
+Spec: ../features/F-012-tai-cau-truc-thu-muc.md
+Mode: auto
+Started: 2026-12-01   Finished: in progress
+Base: f5fef54   Dirty at start: .brain/REGISTRY.md, .brain/features/F-012-*.md (spec của chính việc này); 7 file xlsx/pdf khách chưa track
+Result: IN_PROGRESS
+
+## Summary
+<!-- Orchestrator viết khi kết thúc: 3–5 dòng cho người đọc lướt -->
+
+## Steps
+<!-- Status: PENDING · RUNNING → kết thúc là DONE · SKIPPED · FAILED · PLAN_ISSUE (leo thang ghi ở bảng Escalations)
+     ví dụ: | S1 | Acceptance tests | tester (sonnet) | DONE | 2 | 5 test fail đúng như mong đợi | | -->
+| Step | Title | Agent (model) | Status | Files changed | Check | Note |
+|---|---|---|---|---|---|---|
+| S1 | (test) Đưa baseline về xanh | tester (sonnet) | DONE | 3 | pytest 556 passed, 0 failed | fake cục bộ trong 3 file test lỗi thời; code sản phẩm đúng |
+| S2 | Xóa code cũ | implementer (sonnet) | RUNNING | | | |
+| S3 | Dời hai nửa csharp/ và python/ | orchestrator | PENDING | | | |
+| S4 | Chia excel_automation thành gói con | implementer (sonnet) | PENDING | | | |
+| S5 | Tách tầng transport sidecar | implementer (sonnet) | PENDING | | | |
+| S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | PENDING | | | |
+| S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | PENDING | | | |
+| S8 | Dọn tài liệu và dữ liệu khách | implementer (sonnet) | PENDING | | | |
+| S9 | CLAUDE.md + Update brain | orchestrator | PENDING | | | |
+
+## Step log
+<!-- Thêm một khối ngay khi xong mỗi bước. Đây là nhật ký để xem lại và để chạy tiếp khi bị ngắt.
+### S1 — <HH:mm> — tester (sonnet) — DONE
+- Files: path/a.test.ts
+- Check: `<cmd>` → 5 failing as expected
+- Notes: PLAN_ISSUE, sửa đổi kế hoạch, quyết định của orchestrator (nếu có)
+-->
+
+### S1 — tester (sonnet) — DONE
+- Files: tests/test_quantity_service.py, tests/test_excel_session.py, tests/test_size_service.py (tests/fakes.py không cần sửa)
+- Check: `pytest tests/ -q` → 556 passed, 3 subtests passed
+- git hash-object: test_quantity_service.py 7572504c · test_excel_session.py 533b03a9 · test_size_service.py 8bc0bfd8
+- Mốc AC3, `sorted(command_names())` = 45 lệnh: box.export, box.read_ranges, color.get_current, color.update, color.validate, config.get, config.get_dialog_geometry, config.get_last_dir, config.save_dialog_geometry, config.save_last_dir, config.set, pdf.apply_import, pdf.check_ocr, pdf.extract_text, pdf.parse, po.get_current, po.update, po.validate, quantity.allocate, quantity.auto_save, quantity.compute_summary, quantity.read_current, quantity.read_items_per_box, quantity.read_total_qty, quantity.validate, quantity.write, quantity.write_dialog, session.close, session.copy_sheet, session.detach, session.get_header_info, session.get_sheet_names, session.open_file, session.poll, session.prepare_copied_sheet, session.reload_sheets, session.rename_sheet, session.switch_sheet, size.delete_duplicate_rows, size.detect_duplicates, size.get_column_map, size.hide_rows, size.insert_missing_rows, size.scan, size.show_all
+- Notes: giả định "6 test fail chỉ do fake" đã được xác nhận.
+
+## Verification
+<!-- ví dụ: | 1 | test ✅ lint ❌ (2) | FAIL | 3 |   — ghi "skipped: small fix" ở cột Verifier nếu bỏ qua theo chính sách -->
+| Round | Runner (haiku) | Verifier (opus) | Blockers |
+|---|---|---|---|
+
+### Blockers & how they were fixed
+<!-- - R1 [S2] path:line — vấn đề → sửa ở R2 bởi implementer-high -->
+
+## Escalations
+<!-- ví dụ: | S3 | chore → implementer | NEEDS_SONNET: check failed | -->
+| Step | Ladder | Reason |
+|---|---|---|
+
+## Learned & noticed
+<!-- Gom từ dòng LEARNED / NOTICED / NITS của các agent. Đánh dấu mục nào đã chép sang KNOWLEDGE.md hoặc BACKLOG.md. -->
+
+- LEARNED (S1): `python3` trong Git Bash trỏ tới stub WindowsApps và treo; luôn gọi miniconda python.
+- NOTICED (S1): FakeSheet (test_quantity_service) và FakeQuantitySheet (test_excel_session) gần trùng nhau và trùng một phần tests/fakes.py::FakeWorksheet.
+
+## Retro notes
+<!-- /go ghi nhanh nguyên nhân dự đoán cho mỗi lần leo thang, blocker, PLAN_ISSUE; /retro dùng để rút bài học.
+     ví dụ: - S3 escalation — tagging: bước có logic định dạng ngày, không nên gắn [haiku] -->
+
+## Cost check
+<!-- /go điền dòng Steps. Dòng Usage do BẠN điền nếu muốn so sánh: gõ /usage trước và sau khi chạy (model không tự chạy được /usage). -->
+- Steps by agent: haiku N · sonnet N · orchestrator N
+- Usage (tuỳ chọn, bạn điền): before ...   after ...
+
+## Contract changes
+<!-- từ CONTRACT DIFF của verifier. ví dụ: - + GET /reports?from&to -->
+
+## Brain updates
+<!-- ví dụ: - REGISTRY: F-012 → DONE · SYSTEM: APIs, Data · DECISIONS: D-004 · KNOWLEDGE: +1 · BACKLOG: +2 -->
+
+## Open items
