@@ -14,8 +14,8 @@ Result: IN_PROGRESS
 | Step | Title | Agent (model) | Status | Files changed | Check | Note |
 |---|---|---|---|---|---|---|
 | S1 | (test) Đưa baseline về xanh | tester (sonnet) | DONE | 3 | pytest 556 passed, 0 failed | fake cục bộ trong 3 file test lỗi thời; code sản phẩm đúng |
-| S2 | Xóa code cũ | implementer (sonnet) | RUNNING | | | |
-| S3 | Dời hai nửa csharp/ và python/ | orchestrator | PENDING | | | |
+| S2 | Xóa code cũ | implementer (sonnet) | DONE | 35 xóa, 7 sửa | pytest 519 passed (556 − 37 test của code đã xóa); dotnet 94 passed; 45 lệnh | |
+| S3 | Dời hai nửa csharp/ và python/ | orchestrator | RUNNING | | | |
 | S4 | Chia excel_automation thành gói con | implementer (sonnet) | PENDING | | | |
 | S5 | Tách tầng transport sidecar | implementer (sonnet) | PENDING | | | |
 | S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | PENDING | | | |
@@ -38,6 +38,12 @@ Result: IN_PROGRESS
 - Mốc AC3, `sorted(command_names())` = 45 lệnh: box.export, box.read_ranges, color.get_current, color.update, color.validate, config.get, config.get_dialog_geometry, config.get_last_dir, config.save_dialog_geometry, config.save_last_dir, config.set, pdf.apply_import, pdf.check_ocr, pdf.extract_text, pdf.parse, po.get_current, po.update, po.validate, quantity.allocate, quantity.auto_save, quantity.compute_summary, quantity.read_current, quantity.read_items_per_box, quantity.read_total_qty, quantity.validate, quantity.write, quantity.write_dialog, session.close, session.copy_sheet, session.detach, session.get_header_info, session.get_sheet_names, session.open_file, session.poll, session.prepare_copied_sheet, session.reload_sheets, session.rename_sheet, session.switch_sheet, size.delete_duplicate_rows, size.detect_duplicates, size.get_column_map, size.hide_rows, size.insert_missing_rows, size.scan, size.show_all
 - Notes: giả định "6 test fail chỉ do fake" đã được xác nhận.
 
+### S2 — implementer (sonnet) — DONE
+- Xóa: excel_viewer.py, main.py, 2 test ở gốc, ui/ (6), scripts/ (8), 8 module excel_automation (reader, writer, formatter, processor, validator, validation_rules, size_filter, pdf_reader), tests/test_reader|test_size_filter|test_pdf_reader, config/ui_config.json, data/validation_rules, data/templates, packing_list_mapping.json, 3 .gitkeep
+- Sửa: excel_automation/__init__.py (rỗng), utils.py (còn 5 hàm), config/settings.py (còn PDF_* + load_dotenv), excel_backend.spec, requirements.txt (gỡ pandas, openpyxl, xlsxwriter, xlrd, xlwt, xlutils, fastexcel, python-calamine), tests/test_shared_config.py, .gitignore
+- Check: pytest 519 passed = 556 − (5 + 11 + 18 + 3); dotnet test 30 + 64 passed; `command_names()` = 45
+- Notes: Pillow giữ lại dù không import trực tiếp (pdf2image, pytesseract cần).
+
 ## Verification
 <!-- ví dụ: | 1 | test ✅ lint ❌ (2) | FAIL | 3 |   — ghi "skipped: small fix" ở cột Verifier nếu bỏ qua theo chính sách -->
 | Round | Runner (haiku) | Verifier (opus) | Blockers |
@@ -56,6 +62,9 @@ Result: IN_PROGRESS
 
 - LEARNED (S1): `python3` trong Git Bash trỏ tới stub WindowsApps và treo; luôn gọi miniconda python.
 - NOTICED (S1): FakeSheet (test_quantity_service) và FakeQuantitySheet (test_excel_session) gần trùng nhau và trùng một phần tests/fakes.py::FakeWorksheet.
+
+- LEARNED (S2): `import config.settings` trước đây tự tạo data/{input,output,templates,backup} và logs/; nay không còn, rpc_server tự tạo logs/.
+- NOTICED (S2): data/input/sample_orders.xlsx và data/output/*.xlsx (chưa track) lộ ra sau khi bỏ dòng ignore → S3 thêm lại ignore.
 
 ## Retro notes
 <!-- /go ghi nhanh nguyên nhân dự đoán cho mỗi lần leo thang, blocker, PLAN_ISSUE; /retro dùng để rút bài học.

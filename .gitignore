@@ -47,13 +47,6 @@ htmlcov/
 *.log
 
 # Data files
-data/input/*
-data/output/*
-data/backup/*
-!data/input/.gitkeep
-!data/output/.gitkeep
-!data/backup/.gitkeep
-!data/templates/.gitkeep
 
 # Logs
 logs/*

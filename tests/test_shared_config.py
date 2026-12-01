@@ -70,11 +70,7 @@ class TestConfigManagersAgreeOnPaths(unittest.TestCase):
         self.assertEqual(first.get_end_row(), second.get_end_row())
 
 
-class TestViewerSurvivesTheRetirement(unittest.TestCase):
-
-    def test_the_viewer_entry_point_is_still_present(self):
-        self.assertTrue((PROJECT_ROOT / "excel_viewer.py").exists())
-        self.assertTrue((PROJECT_ROOT / "ui" / "excel_viewer_window.py").exists())
+class TestTkinterIsGone(unittest.TestCase):
 
     def test_the_backend_does_not_depend_on_the_tkinter_app(self):
         backend_files = list((PROJECT_ROOT / "backend").glob("*.py"))
@@ -88,19 +84,6 @@ class TestViewerSurvivesTheRetirement(unittest.TestCase):
     def test_the_tkinter_controller_is_gone(self):
         self.assertFalse((PROJECT_ROOT / "excel_realtime_controller.py").exists())
         self.assertFalse((PROJECT_ROOT / "ui" / "excel_realtime_controller.py").exists())
-
-    def test_the_viewer_no_longer_reaches_for_the_retired_app(self):
-        text = (PROJECT_ROOT / "ui" / "excel_viewer_window.py").read_text(encoding="utf-8")
-
-        self.assertNotIn("excel_realtime_controller.py", text)
-        self.assertIn("ExcelRealtimeController.exe", text)
-
-    def test_the_ui_package_still_imports_without_the_retired_app(self):
-        import importlib
-        import ui
-
-        importlib.reload(ui)
-        self.assertTrue(hasattr(ui, "UIConfig"))
 
 
 if __name__ == "__main__":
