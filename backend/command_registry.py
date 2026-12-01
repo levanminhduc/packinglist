@@ -61,6 +61,12 @@ COMMANDS: Dict[str, str] = {
 
 PROGRESS_METHODS = frozenset({"box.export", "pdf.apply_import", "pdf.extract_text"})
 
+LONG_RUNNING_METHODS = PROGRESS_METHODS | frozenset({
+    "session.open_file",
+    "session.prepare_copied_sheet",
+    "size.insert_missing_rows",
+})
+
 
 def command_names() -> List[str]:
     return list(COMMANDS)

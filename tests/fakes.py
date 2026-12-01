@@ -10,10 +10,22 @@ def col_letter_to_number(letter: str) -> int:
     return result
 
 
+XL_TO_LEFT = -4159
+
+
 class FakeCell:
-    def __init__(self, row: int, column: int):
+    def __init__(self, row: int, column: int, worksheet: Optional[Any] = None):
         self.Row = row
         self.Column = column
+        self._worksheet = worksheet
+
+    def End(self, direction: int) -> "FakeCell":
+        if direction != XL_TO_LEFT or self._worksheet is None:
+            raise ValueError(f"Huong khong ho tro: {direction}")
+        for column in range(self.Column, 0, -1):
+            if self._worksheet.cells.get((self.Row, column)) is not None:
+                return FakeCell(self.Row, column, self._worksheet)
+        return FakeCell(self.Row, 1, self._worksheet)
 
 
 class FakeRange:
@@ -31,9 +43,10 @@ class FakeWorksheet:
             Column=1,
             Columns=SimpleNamespace(Count=used_last_column)
         )
+        self.Columns = SimpleNamespace(Count=16384)
 
     def Cells(self, row: int, column: int) -> FakeCell:
-        return FakeCell(row, column)
+        return FakeCell(row, column, self)
 
     def Range(self, first: Any, second: Optional[Any] = None) -> FakeRange:
         if second is None:

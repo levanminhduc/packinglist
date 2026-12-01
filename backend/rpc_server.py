@@ -3,6 +3,7 @@ import logging
 import queue
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Dict, FrozenSet, Optional, Tuple
 
@@ -15,6 +16,25 @@ PARSE_ERROR = -32700
 METHOD_NOT_FOUND = -32601
 INTERNAL_ERROR = -32603
 
+DEFAULT_CALL_TIMEOUT_SECONDS = 100.0
+
+RPC_E_CALL_REJECTED = -2147418111
+RPC_E_SERVERCALL_RETRYLATER = -2147417846
+VBA_E_IGNORE = -2146777998
+RETRY_HRESULTS = (RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER, VBA_E_IGNORE)
+RETRY_DELAY_SECONDS = 0.15
+MAX_RETRY_SECONDS = 30.0
+
+
+def _is_busy_error(error: Exception) -> bool:
+    args = getattr(error, "args", ())
+    try:
+        if args and args[0] in RETRY_HRESULTS:
+            return True
+    except TypeError:
+        pass
+    return getattr(error, "hresult", None) in RETRY_HRESULTS
+
 
 class ComWorker:
 
@@ -25,7 +45,7 @@ class ComWorker:
     ):
         self._initializer = initializer
         self._finalizer = finalizer
-        self._jobs: "queue.Queue[Optional[Tuple[Callable[[], Any], queue.Queue]]]" = queue.Queue()
+        self._jobs: "queue.Queue[Optional[Tuple[Callable[[], Any], queue.Queue, threading.Event]]]" = queue.Queue()
         self._thread: Optional[threading.Thread] = None
 
     def start(self) -> None:
@@ -40,19 +60,44 @@ class ComWorker:
                 job = self._jobs.get()
                 if job is None:
                     return
-                fn, reply = job
+                fn, reply, abandoned = job
+                if abandoned.is_set():
+                    continue
                 try:
-                    reply.put((fn(), None))
+                    reply.put((self._call_with_retry(fn), None))
                 except Exception as job_error:
                     reply.put((None, job_error))
         finally:
             if self._finalizer is not None:
                 self._finalizer()
 
-    def call(self, fn: Callable[[], Any]) -> Any:
+    def _call_with_retry(self, fn: Callable[[], Any]) -> Any:
+        deadline = time.monotonic() + MAX_RETRY_SECONDS
+        reported = False
+        while True:
+            try:
+                return fn()
+            except Exception as error:
+                if not _is_busy_error(error) or time.monotonic() >= deadline:
+                    raise
+                if not reported:
+                    logger.warning("Excel đang bận, sẽ thử lại tối đa %.0fs: %s", MAX_RETRY_SECONDS, error)
+                    reported = True
+                time.sleep(RETRY_DELAY_SECONDS)
+
+    def call(self, fn: Callable[[], Any], timeout: Optional[float] = None) -> Any:
         reply: "queue.Queue[Tuple[Any, Optional[Exception]]]" = queue.Queue()
-        self._jobs.put((fn, reply))
-        result, error = reply.get()
+        abandoned = threading.Event()
+        self._jobs.put((fn, reply, abandoned))
+        try:
+            result, error = reply.get(timeout=timeout)
+        except queue.Empty:
+            abandoned.set()
+            raise RpcError(
+                "COM_BUSY",
+                "Excel không phản hồi (có thể đang mở hộp thoại hoặc đang chỉnh sửa ô). "
+                "Vui lòng đóng hộp thoại trong Excel rồi thử lại.",
+            )
         if error is not None:
             raise error
         return result
@@ -104,6 +149,7 @@ def serve(
     handlers: Dict[str, Callable[[Dict[str, Any]], Any]],
     worker: Optional["ComWorker"] = None,
     direct: FrozenSet[str] = frozenset(),
+    long_running: FrozenSet[str] = frozenset(),
 ) -> None:
     while True:
         try:
@@ -152,7 +198,8 @@ def serve(
             if worker is None or method in direct:
                 result = run()
             else:
-                result = worker.call(run)
+                timeout = None if method in long_running else DEFAULT_CALL_TIMEOUT_SECONDS
+                result = worker.call(run, timeout=timeout)
         except RpcError as domain_error:
             write_message(outstream, {
                 "jsonrpc": "2.0",
@@ -230,12 +277,15 @@ def main() -> int:
     worker.start()
     logger.info("Sidecar khởi động")
     try:
+        from backend.command_registry import LONG_RUNNING_METHODS
+
         serve(
             sys.stdin.buffer,
             protocol_out,
             build_handlers(),
             worker=worker,
             direct=DIRECT_METHODS,
+            long_running=LONG_RUNNING_METHODS,
         )
     finally:
         worker.stop()

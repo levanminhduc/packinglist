@@ -138,9 +138,26 @@ class TestServeRouting(unittest.TestCase):
         outstream.seek(0)
         self.assertNotEqual(read_message(outstream)["result"], threading.get_ident())
 
+    def test_serve_khong_truyen_long_running(self):
+        worker = ComWorker()
+        worker.start()
+        outstream = io.BytesIO()
+        try:
+            serve(
+                framed(b'{"jsonrpc":"2.0","id":1,"method":"size.scan"}'),
+                outstream,
+                {"size.scan": lambda params, progress: "xong"},
+                worker=worker,
+            )
+        finally:
+            worker.stop()
+
+        outstream.seek(0)
+        self.assertEqual(read_message(outstream)["result"], "xong")
+
     def test_direct_methods_bypass_the_com_worker(self):
         class RefusingWorker:
-            def call(self, fn):
+            def call(self, fn, timeout=None):
                 raise AssertionError("lệnh direct không được đi qua worker COM")
 
         outstream = io.BytesIO()

@@ -1,6 +1,7 @@
 from typing import Dict, List, Optional
 import logging
 
+from excel_automation.com_state import bulk_mode
 from excel_automation.utils import normalize_size_value
 
 logger = logging.getLogger(__name__)
@@ -79,20 +80,13 @@ class DuplicateSizeDetector:
         total_rows = len(sorted_rows)
 
         try:
-            if excel_app:
-                excel_app.ScreenUpdating = False
-                excel_app.Calculation = -4135  # xlCalculationManual
+            with bulk_mode(excel_app):
+                range_address = ",".join(f"{r}:{r}" for r in sorted_rows)
+                worksheet.Range(range_address).Delete()
+                logger.info(f"Đã xóa {total_rows} dòng trùng (batch delete)")
 
-            range_address = ",".join(f"{r}:{r}" for r in sorted_rows)
-            worksheet.Range(range_address).Delete()
-            logger.info(f"Đã xóa {total_rows} dòng trùng (batch delete)")
-
-            return total_rows
+                return total_rows
 
         except Exception as e:
             logger.error(f"Lỗi khi xóa dòng: {e}")
             raise RuntimeError(f"Lỗi khi xóa dòng trùng: {str(e)}")
-        finally:
-            if excel_app:
-                excel_app.Calculation = -4105  # xlCalculationAutomatic
-                excel_app.ScreenUpdating = True

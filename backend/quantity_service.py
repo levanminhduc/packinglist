@@ -38,29 +38,47 @@ def read_items_per_box(worksheet: Any) -> Optional[int]:
         return None
 
 
+def _read_row_values(worksheet: Any, row: int, last_column: int) -> tuple:
+    raw = worksheet.Range(
+        worksheet.Cells(row, 1),
+        worksheet.Cells(row, last_column)
+    ).Value
+    if raw is None:
+        return ()
+    if not isinstance(raw, tuple):
+        return (raw,)
+    first = raw[0]
+    return first if isinstance(first, tuple) else raw
+
+
 def read_total_qty(worksheet: Any) -> Optional[int]:
     try:
+        used_range = worksheet.UsedRange
+        last_column = used_range.Column + used_range.Columns.Count - 1
+
         for row in TOTAL_QTY_ROWS:
-            last_col = worksheet.UsedRange.Columns.Count
+            values = _read_row_values(worksheet, row, last_column)
+            if not values:
+                continue
 
-            for col in range(1, last_col + 1):
-                cell_value = worksheet.Cells(row, col).Value
-                if not cell_value or not isinstance(cell_value, str):
-                    continue
-                if not any(label in cell_value for label in TOTAL_QTY_LABELS):
-                    continue
+            has_label = any(
+                isinstance(value, str) and any(label in value for label in TOTAL_QTY_LABELS)
+                for value in values
+            )
+            if not has_label:
+                continue
 
-                total_value = worksheet.Cells(row, last_col).Value
-                if total_value is None:
-                    continue
-                try:
-                    total_qty = int(total_value)
-                except (ValueError, TypeError):
-                    logger.warning("Giá trị Tot QTY không hợp lệ ở hàng %s: %s", row, total_value)
-                    continue
+            total_value = values[last_column - 1] if len(values) >= last_column else None
+            if total_value is None:
+                continue
+            try:
+                total_qty = int(total_value)
+            except (ValueError, TypeError):
+                logger.warning("Giá trị Tot QTY không hợp lệ ở hàng %s: %s", row, total_value)
+                continue
 
-                logger.info("Đọc được Tot QTY từ hàng %s: %s", row, total_qty)
-                return total_qty
+            logger.info("Đọc được Tot QTY từ hàng %s: %s", row, total_qty)
+            return total_qty
 
         logger.warning("Không tìm thấy Tot QTY trong hàng 15/16")
         return None

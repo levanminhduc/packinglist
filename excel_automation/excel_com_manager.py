@@ -5,6 +5,7 @@ import re
 import win32com.client
 from win32com.client import CDispatch
 
+from excel_automation.com_state import bulk_mode, force_interactive
 from excel_automation.size_filter_config import SizeFilterConfig
 from excel_automation.utils import (
     get_size_sort_key,
@@ -30,8 +31,14 @@ class ExcelCOMManager:
         self.worksheet: Optional[CDispatch] = None
         self.current_file: Optional[str] = None
         self.current_sheet: Optional[str] = None
-        
+        self._sheet_names_cache: Optional[List[str]] = None
+        self._sheet_count_cache: Optional[int] = None
+
         logger.info("Khởi tạo ExcelCOMManager")
+
+    def _invalidate_sheet_names_cache(self) -> None:
+        self._sheet_names_cache = None
+        self._sheet_count_cache = None
     
     def _is_excel_alive(self) -> bool:
         if self.excel_app is None:
@@ -51,7 +58,6 @@ class ExcelCOMManager:
             return False
         try:
             _ = self.workbook.Name
-            _ = self.workbook.Sheets.Count
             return True
         except Exception:
             logger.warning("Workbook COM reference bị stale")
@@ -86,6 +92,8 @@ class ExcelCOMManager:
             if not self._is_excel_alive():
                 self._init_excel_app()
 
+            force_interactive(self.excel_app)
+
             if self.workbook is not None:
                 try:
                     self.workbook.Close(SaveChanges=False)
@@ -99,6 +107,7 @@ class ExcelCOMManager:
             logger.info(f"Đang mở workbook: {abs_path}")
             self.workbook = self.excel_app.Workbooks.Open(abs_path)
             self.current_file = file_path
+            self._invalidate_sheet_names_cache()
 
             wb_count = self.excel_app.Workbooks.Count
             active_wb = self.excel_app.ActiveWorkbook
@@ -124,20 +133,29 @@ class ExcelCOMManager:
             self._cleanup_on_error()
             raise RuntimeError(f"Không thể mở file Excel: {str(e)}")
     
-    def get_sheet_names(self) -> List[str]:
+    def get_sheet_names(self, use_cache: bool = False) -> List[str]:
         if self.workbook is None:
             raise RuntimeError("Chưa mở workbook nào")
 
-        if not self._is_workbook_alive():
+        if not use_cache and not self._is_workbook_alive():
             raise RuntimeError("Workbook đã bị đóng hoặc không còn tồn tại. Vui lòng mở lại file.")
 
         try:
+            sheet_count = self.workbook.Sheets.Count
+
+            if (use_cache and self._sheet_names_cache is not None
+                    and self._sheet_count_cache == sheet_count):
+                return list(self._sheet_names_cache)
+
             sheet_names = []
             for sheet in self.workbook.Sheets:
                 if self._is_sheet_hidden(sheet):
                     logger.debug(f"Bỏ qua sheet ẩn: {sheet.Name}")
                     continue
                 sheet_names.append(sheet.Name)
+
+            self._sheet_names_cache = list(sheet_names)
+            self._sheet_count_cache = sheet_count
 
             logger.debug(f"Lấy được {len(sheet_names)} sheets")
             return sheet_names
@@ -174,6 +192,7 @@ class ExcelCOMManager:
             self.worksheet = self.workbook.Sheets(sheet_name)
             self.worksheet.Activate()
             self.current_sheet = sheet_name
+            self._invalidate_sheet_names_cache()
             logger.info(f"Đã chuyển sang sheet: {sheet_name}")
             
         except Exception as e:
@@ -191,7 +210,7 @@ class ExcelCOMManager:
         return detected
 
     def scan_sizes(self, column: Optional[str] = None, start_row: Optional[int] = None,
-                   end_row: Optional[int] = None) -> List[str]:
+                   end_row: Optional[int] = None, fix_decimals: bool = True) -> List[str]:
         if self.worksheet is None:
             raise RuntimeError("Chưa chọn worksheet nào")
 
@@ -219,8 +238,9 @@ class ExcelCOMManager:
                     size_str = normalize_size_value(cell_value)
 
                     if size_str:
-                        actual_row = start_row + row_offset
-                        self._fix_decimal_cell(actual_row, col_num, cell_value, size_str)
+                        if fix_decimals:
+                            actual_row = start_row + row_offset
+                            self._fix_decimal_cell(actual_row, col_num, cell_value, size_str)
                         sizes.add(size_str)
 
             sorted_sizes = sorted(sizes, key=get_size_sort_key)
@@ -268,45 +288,38 @@ class ExcelCOMManager:
         end_row = end_row or self.detect_end_row()
 
         try:
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = False
-                self.excel_app.Calculation = -4135  # xlCalculationManual
+            with bulk_mode(self.excel_app):
+                selected_set = set(selected_sizes)
+                range_str = f"{column}{start_row}:{column}{end_row}"
+                raw_values = self.worksheet.Range(range_str).Value
 
-            selected_set = set(selected_sizes)
-            range_str = f"{column}{start_row}:{column}{end_row}"
-            raw_values = self.worksheet.Range(range_str).Value
+                total_rows = end_row - start_row + 1
+                if raw_values is None:
+                    hidden_flags = [True] * total_rows
+                else:
+                    if not isinstance(raw_values, tuple):
+                        raw_values = ((raw_values,),)
 
-            total_rows = end_row - start_row + 1
-            if raw_values is None:
-                hidden_flags = [True] * total_rows
-            else:
-                if not isinstance(raw_values, tuple):
-                    raw_values = ((raw_values,),)
+                    hidden_flags = []
+                    for row_tuple in raw_values:
+                        cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
+                        if cell_value is not None:
+                            size_str = normalize_size_value(cell_value)
+                            hidden_flags.append(size_str not in selected_set)
+                        else:
+                            hidden_flags.append(True)
 
-                hidden_flags = []
-                for row_tuple in raw_values:
-                    cell_value = row_tuple[0] if isinstance(row_tuple, tuple) else row_tuple
-                    if cell_value is not None:
-                        size_str = normalize_size_value(cell_value)
-                        hidden_flags.append(size_str not in selected_set)
-                    else:
-                        hidden_flags.append(True)
+                hidden_count = sum(hidden_flags)
 
-            hidden_count = sum(hidden_flags)
+                for flag, first_row, last_row in self._group_contiguous_flags(hidden_flags, start_row):
+                    self.worksheet.Range(f"{first_row}:{last_row}").EntireRow.Hidden = flag
 
-            for flag, first_row, last_row in self._group_contiguous_flags(hidden_flags, start_row):
-                self.worksheet.Range(f"{first_row}:{last_row}").EntireRow.Hidden = flag
-
-            logger.info(f"Đã ẩn {hidden_count} dòng real-time")
-            return hidden_count
+                logger.info(f"Đã ẩn {hidden_count} dòng real-time")
+                return hidden_count
 
         except Exception as e:
             logger.error(f"Lỗi khi ẩn dòng: {e}")
             raise RuntimeError(f"Không thể ẩn dòng: {str(e)}")
-        finally:
-            if self.excel_app:
-                self.excel_app.Calculation = -4105  # xlCalculationAutomatic
-                self.excel_app.ScreenUpdating = True
 
     @staticmethod
     def _group_contiguous_flags(flags: List[bool], start_row: int) -> List[Tuple[bool, int, int]]:
@@ -329,20 +342,13 @@ class ExcelCOMManager:
         end_row = end_row or self.detect_end_row()
 
         try:
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = False
+            with bulk_mode(self.excel_app, manual_calculation=False):
+                range_str = f"{start_row}:{end_row}"
+                self.worksheet.Range(range_str).EntireRow.Hidden = False
 
-            range_str = f"{start_row}:{end_row}"
-            self.worksheet.Range(range_str).EntireRow.Hidden = False
-
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = True
-
-            logger.info(f"Đã hiện tất cả dòng từ {start_row} đến {end_row}")
+                logger.info(f"Đã hiện tất cả dòng từ {start_row} đến {end_row}")
 
         except Exception as e:
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = True
             logger.error(f"Lỗi khi hiện dòng: {e}")
             raise RuntimeError(f"Không thể hiện dòng: {str(e)}")
     
@@ -443,72 +449,75 @@ class ExcelCOMManager:
         inserted: List[Tuple[str, int]] = []
 
         try:
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = False
-                self.excel_app.Calculation = -4135  # xlCalculationManual
+            with bulk_mode(self.excel_app):
+                qty_end_col = self._get_quantity_end_column()
+                start_letter = self._number_to_column_letter(7)
+                end_letter = self._number_to_column_letter(qty_end_col)
 
-            qty_end_col = self._get_quantity_end_column()
-            start_letter = self._number_to_column_letter(7)
-            end_letter = self._number_to_column_letter(qty_end_col)
-
-            for size in new_sizes:
                 row_sizes = self._collect_size_rows(col_num, start_row)
-
                 if not row_sizes:
                     raise RuntimeError(
                         f"Không tìm thấy dòng size nào trong cột {column} để làm mẫu chèn"
                     )
 
-                if any(existing == size for _, existing in row_sizes):
-                    logger.info(f"Size {size} đã tồn tại trong sheet, bỏ qua chèn")
-                    continue
+                for size in new_sizes:
+                    if any(existing == size for _, existing in row_sizes):
+                        logger.info(f"Size {size} đã tồn tại trong sheet, bỏ qua chèn")
+                        continue
 
-                insert_row = find_size_insert_row(row_sizes, size)
-                if insert_row is None:
-                    insert_row = row_sizes[-1][0] + 1
+                    insert_row = find_size_insert_row(row_sizes, size)
+                    if insert_row is None:
+                        insert_row = row_sizes[-1][0] + 1
 
-                first_size_row = row_sizes[0][0]
-                template_row = insert_row - 1 if insert_row - 1 >= first_size_row else first_size_row
+                    first_size_row = row_sizes[0][0]
+                    template_row = insert_row - 1 if insert_row - 1 >= first_size_row else first_size_row
 
-                self.worksheet.Rows(template_row).Copy()
-                self.worksheet.Rows(insert_row).Insert(-4121)
-                if self.excel_app:
-                    self.excel_app.CutCopyMode = False
+                    self.worksheet.Rows(template_row).Copy()
+                    self.worksheet.Rows(insert_row).Insert(-4121)
+                    if self.excel_app:
+                        self.excel_app.CutCopyMode = False
 
-                self.worksheet.Range(
-                    f"{start_letter}{insert_row}:{end_letter}{insert_row}"
-                ).ClearContents()
+                    self.worksheet.Range(
+                        f"{start_letter}{insert_row}:{end_letter}{insert_row}"
+                    ).ClearContents()
 
-                if size.isdigit():
-                    self.worksheet.Cells(insert_row, col_num).Value = int(size)
-                else:
-                    self.worksheet.Cells(insert_row, col_num).Value = size
+                    if size.isdigit():
+                        self.worksheet.Cells(insert_row, col_num).Value = int(size)
+                    else:
+                        self.worksheet.Cells(insert_row, col_num).Value = size
 
-                self.worksheet.Rows(insert_row).Hidden = False
+                    self.worksheet.Rows(insert_row).Hidden = False
 
-                inserted.append((size, insert_row))
-                logger.info(f"Đã chèn dòng mới cho size {size} tại dòng {insert_row}")
+                    row_sizes = [
+                        (row + 1 if row >= insert_row else row, existing)
+                        for row, existing in row_sizes
+                    ]
+                    row_sizes.append((insert_row, size))
+                    row_sizes.sort(key=lambda item: item[0])
 
-            if inserted:
-                last_size_row = find_last_data_row(self.worksheet, col_num, start_row)
-                self._update_total_row_formulas(start_row, last_size_row)
+                    inserted = [
+                        (name, row + 1 if row >= insert_row else row)
+                        for name, row in inserted
+                    ]
+                    inserted.append((size, insert_row))
+                    logger.info(f"Đã chèn dòng mới cho size {size} tại dòng {insert_row}")
 
-                try:
-                    first_row = min(row for _, row in inserted)
-                    last_row = max(row for _, row in inserted)
-                    self.excel_app.Goto(self.worksheet.Rows(f"{first_row}:{last_row}"), True)
-                except Exception:
-                    pass
+                if inserted:
+                    last_size_row = find_last_data_row(self.worksheet, col_num, start_row)
+                    self._update_total_row_formulas(start_row, last_size_row)
 
-            return inserted
+                    try:
+                        first_row = min(row for _, row in inserted)
+                        last_row = max(row for _, row in inserted)
+                        self.excel_app.Goto(self.worksheet.Rows(f"{first_row}:{last_row}"), True)
+                    except Exception:
+                        pass
+
+                return inserted
 
         except Exception as e:
             logger.error(f"Lỗi khi chèn dòng size mới: {e}")
             raise RuntimeError(f"Không thể chèn dòng size mới: {str(e)}")
-        finally:
-            if self.excel_app:
-                self.excel_app.Calculation = -4105  # xlCalculationAutomatic
-                self.excel_app.ScreenUpdating = True
 
     def _last_visible_sheet(self) -> CDispatch:
         last_visible = None
@@ -547,6 +556,7 @@ class ExcelCOMManager:
             source_sheet.Copy(None, anchor_sheet)
 
             new_name = self._find_copied_sheet_name(existing_names)
+            self._invalidate_sheet_names_cache()
 
             logger.info(f"Đã copy sheet '{source_sheet.Name}' → '{new_name}' (cuối workbook)")
             return new_name
@@ -572,6 +582,7 @@ class ExcelCOMManager:
             self.workbook.Sheets(old_name).Name = new_name
             if self.current_sheet == old_name:
                 self.current_sheet = new_name
+            self._invalidate_sheet_names_cache()
             logger.info(f"Đã đổi tên sheet '{old_name}' → '{new_name}'")
 
         except Exception as e:
@@ -604,43 +615,36 @@ class ExcelCOMManager:
         chain_is_formula = self._box_start_chain_is_formula(start_col, protected_col)
 
         try:
-            if self.excel_app:
-                self.excel_app.ScreenUpdating = False
-                self.excel_app.Calculation = -4135  # xlCalculationManual
+            with bulk_mode(self.excel_app):
+                template_letter = self._number_to_column_letter(template_col)
 
-            template_letter = self._number_to_column_letter(template_col)
+                for _ in range(missing):
+                    self.worksheet.Columns(template_letter).Copy()
+                    self.worksheet.Columns(template_letter).Insert(XL_TO_RIGHT)
+                    if self.excel_app:
+                        self.excel_app.CutCopyMode = False
 
-            for _ in range(missing):
-                self.worksheet.Columns(template_letter).Copy()
-                self.worksheet.Columns(template_letter).Insert(XL_TO_RIGHT)
-                if self.excel_app:
-                    self.excel_app.CutCopyMode = False
+                last_letter = self._number_to_column_letter(template_col + missing - 1)
+                self.worksheet.Range(
+                    f"{template_letter}{start_row}:{last_letter}{end_row}"
+                ).ClearContents()
 
-            last_letter = self._number_to_column_letter(template_col + missing - 1)
-            self.worksheet.Range(
-                f"{template_letter}{start_row}:{last_letter}{end_row}"
-            ).ClearContents()
+                if chain_is_formula:
+                    self._rebuild_box_start_chain(start_col, protected_col + missing)
+                else:
+                    logger.warning(
+                        f"Dòng {BOX_START_ROW} không phải chuỗi công thức số thùng, giữ nguyên"
+                    )
 
-            if chain_is_formula:
-                self._rebuild_box_start_chain(start_col, protected_col + missing)
-            else:
-                logger.warning(
-                    f"Dòng {BOX_START_ROW} không phải chuỗi công thức số thùng, giữ nguyên"
+                logger.info(
+                    f"Đã chèn {missing} cột thùng trước cột 'Tot QTY' "
+                    f"(cần {required_columns}, sheet có {available})"
                 )
-
-            logger.info(
-                f"Đã chèn {missing} cột thùng trước cột 'Tot QTY' "
-                f"(cần {required_columns}, sheet có {available})"
-            )
-            return missing
+                return missing
 
         except Exception as e:
             logger.error(f"Lỗi khi chèn cột thùng: {e}")
             raise RuntimeError(f"Không thể chèn cột thùng: {str(e)}")
-        finally:
-            if self.excel_app:
-                self.excel_app.Calculation = -4105  # xlCalculationAutomatic
-                self.excel_app.ScreenUpdating = True
 
     def _box_start_chain_is_formula(self, start_col: int, protected_col: int) -> bool:
         for col in range(start_col + 1, protected_col):

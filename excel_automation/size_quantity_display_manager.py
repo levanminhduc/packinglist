@@ -2,6 +2,7 @@ from typing import Dict, List, Optional, Tuple
 from win32com.client import CDispatch
 import logging
 
+from excel_automation.com_state import bulk_mode
 from excel_automation.size_filter_config import SizeFilterConfig
 from excel_automation.box_column_planner import plan_box_columns
 from excel_automation.carton_allocation_calculator import AllocationResult
@@ -80,74 +81,69 @@ class SizeQuantityDisplayManager:
         self.last_skipped_sizes = skipped_sizes
 
         try:
-            excel_app.ScreenUpdating = False
-            excel_app.Calculation = -4135  # xlCalculationManual
-
-            for position, size in enumerate(selected_sizes, start=1):
-                if size not in size_row_mapping:
-                    logger.warning(f"Size {size} không tìm thấy trong mapping")
-                    if size in size_quantities and size_quantities[size] is not None:
-                        skipped_sizes.append(size)
-                    continue
-
-                if not column_map:
-                    column_number = 6 + position
-                else:
-                    mapped_columns = column_map.get(size)
-
-                    if not mapped_columns:
-                        logger.warning(
-                            f"Size {size} không có trong layout đã đọc từ sheet, "
-                            f"bỏ qua để không ghi đè cột của size khác"
-                        )
+            with bulk_mode(excel_app):
+                for position, size in enumerate(selected_sizes, start=1):
+                    if size not in size_row_mapping:
+                        logger.warning(f"Size {size} không tìm thấy trong mapping")
                         if size in size_quantities and size_quantities[size] is not None:
                             skipped_sizes.append(size)
                         continue
 
-                    if len(mapped_columns) > 1:
-                        logger.warning(
-                            f"Size {size} trải trên {len(mapped_columns)} cột, "
-                            f"bỏ qua để không ghi đè sai ô"
-                        )
-                        if size in size_quantities and size_quantities[size] is not None:
-                            skipped_sizes.append(size)
-                        continue
+                    if not column_map:
+                        column_number = 6 + position
+                    else:
+                        mapped_columns = column_map.get(size)
 
-                    column_number = mapped_columns[0]
+                        if not mapped_columns:
+                            logger.warning(
+                                f"Size {size} không có trong layout đã đọc từ sheet, "
+                                f"bỏ qua để không ghi đè cột của size khác"
+                            )
+                            if size in size_quantities and size_quantities[size] is not None:
+                                skipped_sizes.append(size)
+                            continue
 
-                row_number = size_row_mapping[size][0]
+                        if len(mapped_columns) > 1:
+                            logger.warning(
+                                f"Size {size} trải trên {len(mapped_columns)} cột, "
+                                f"bỏ qua để không ghi đè sai ô"
+                            )
+                            if size in size_quantities and size_quantities[size] is not None:
+                                skipped_sizes.append(size)
+                            continue
 
-                if size in size_quantities:
-                    quantity = size_quantities[size]
+                        column_number = mapped_columns[0]
 
-                    if quantity is not None:
-                        worksheet.Cells(row_number, column_number).Value = quantity
-                        logger.info(
-                            f"Đã ghi size {size}: {quantity} thùng vào cell "
-                            f"({row_number}, {column_number})"
-                        )
-                        written_count += 1
-                    elif size in current_quantities and current_quantities[size] is not None:
-                        worksheet.Cells(row_number, column_number).Value = None
-                        logger.info(
-                            f"Đã xóa size {size} tại cell ({row_number}, {column_number})"
-                        )
+                    row_number = size_row_mapping[size][0]
 
-            if skipped_sizes:
-                logger.warning(
-                    f"Đã bỏ qua {len(skipped_sizes)} size không ghi được: "
-                    f"{', '.join(skipped_sizes)}"
-                )
+                    if size in size_quantities:
+                        quantity = size_quantities[size]
 
-            logger.info(f"Đã ghi {written_count} cells thành công")
-            return written_count
+                        if quantity is not None:
+                            worksheet.Cells(row_number, column_number).Value = quantity
+                            logger.info(
+                                f"Đã ghi size {size}: {quantity} thùng vào cell "
+                                f"({row_number}, {column_number})"
+                            )
+                            written_count += 1
+                        elif size in current_quantities and current_quantities[size] is not None:
+                            worksheet.Cells(row_number, column_number).Value = None
+                            logger.info(
+                                f"Đã xóa size {size} tại cell ({row_number}, {column_number})"
+                            )
+
+                if skipped_sizes:
+                    logger.warning(
+                        f"Đã bỏ qua {len(skipped_sizes)} size không ghi được: "
+                        f"{', '.join(skipped_sizes)}"
+                    )
+
+                logger.info(f"Đã ghi {written_count} cells thành công")
+                return written_count
 
         except Exception as e:
             logger.error(f"Lỗi khi ghi số lượng vào Excel: {e}", exc_info=True)
             raise
-        finally:
-            excel_app.Calculation = -4105  # xlCalculationAutomatic
-            excel_app.ScreenUpdating = True
     
     def get_current_quantities(
         self,
@@ -404,86 +400,81 @@ class SizeQuantityDisplayManager:
         columns_used = 0
 
         try:
-            excel_app.ScreenUpdating = False
-            excel_app.Calculation = -4135  # xlCalculationManual
+            with bulk_mode(excel_app):
+                processed_columns = set()
 
-            processed_columns = set()
+                start_formula_cols: Dict[int, bool] = {}
+                end_formula_cols: Dict[int, bool] = {}
+                if column_assignments:
+                    max_assigned_col = max(a.column for a in column_assignments)
+                    start_formula_cols = self._read_formula_columns(
+                        worksheet, box_start_row, 7, max_assigned_col
+                    )
+                    end_formula_cols = self._read_formula_columns(
+                        worksheet, box_end_row, 7, max_assigned_col
+                    )
 
-            start_formula_cols: Dict[int, bool] = {}
-            end_formula_cols: Dict[int, bool] = {}
-            if column_assignments:
-                max_assigned_col = max(a.column for a in column_assignments)
-                start_formula_cols = self._read_formula_columns(
-                    worksheet, box_start_row, 7, max_assigned_col
-                )
-                end_formula_cols = self._read_formula_columns(
-                    worksheet, box_end_row, 7, max_assigned_col
-                )
+                for assignment in column_assignments:
+                    size = assignment.size
+                    column_number = assignment.column
+                    quantity = assignment.quantity
+                    box_start = assignment.box_start
+                    box_end = assignment.box_end
 
-            for assignment in column_assignments:
-                size = assignment.size
-                column_number = assignment.column
-                quantity = assignment.quantity
-                box_start = assignment.box_start
-                box_end = assignment.box_end
+                    if size not in size_row_mapping:
+                        logger.warning(f"Size {size} khong tim thay trong mapping")
+                        continue
 
-                if size not in size_row_mapping:
-                    logger.warning(f"Size {size} khong tim thay trong mapping")
-                    continue
+                    row_number = size_row_mapping[size][0]
 
-                row_number = size_row_mapping[size][0]
+                    worksheet.Cells(row_number, column_number).Value = quantity
+                    logger.info(
+                        f"Da ghi size {size}: {quantity} pcs vao cell "
+                        f"({row_number}, {column_number})"
+                    )
+                    written_count += 1
 
-                worksheet.Cells(row_number, column_number).Value = quantity
+                    if column_number not in processed_columns:
+                        if column_number in start_formula_cols:
+                            start_has_formula = start_formula_cols[column_number]
+                        else:
+                            start_has_formula = self._has_formula(worksheet, box_start_row, column_number)
+
+                        if column_number in end_formula_cols:
+                            end_has_formula = end_formula_cols[column_number]
+                        else:
+                            end_has_formula = self._has_formula(worksheet, box_end_row, column_number)
+
+                        if not start_has_formula:
+                            worksheet.Cells(box_start_row, column_number).Value = box_start
+                        else:
+                            logger.info(
+                                f"Bo qua ghi dong {box_start_row} cot {column_number} "
+                                f"vi co cong thuc"
+                            )
+
+                        if not end_has_formula:
+                            worksheet.Cells(box_end_row, column_number).Value = box_end
+                        else:
+                            logger.info(
+                                f"Bo qua ghi dong {box_end_row} cot {column_number} "
+                                f"vi co cong thuc"
+                            )
+
+                        if not start_has_formula or not end_has_formula:
+                            logger.info(
+                                f"Da ghi From/To Ctn: {box_start}-{box_end} vao cot {column_number}"
+                            )
+
+                        processed_columns.add(column_number)
+                        columns_used += 1
+
                 logger.info(
-                    f"Da ghi size {size}: {quantity} pcs vao cell "
-                    f"({row_number}, {column_number})"
+                    f"Da ghi {written_count} cells, {columns_used} cot, "
+                    f"tong {allocation_result.total_boxes} thung"
                 )
-                written_count += 1
-
-                if column_number not in processed_columns:
-                    if column_number in start_formula_cols:
-                        start_has_formula = start_formula_cols[column_number]
-                    else:
-                        start_has_formula = self._has_formula(worksheet, box_start_row, column_number)
-
-                    if column_number in end_formula_cols:
-                        end_has_formula = end_formula_cols[column_number]
-                    else:
-                        end_has_formula = self._has_formula(worksheet, box_end_row, column_number)
-
-                    if not start_has_formula:
-                        worksheet.Cells(box_start_row, column_number).Value = box_start
-                    else:
-                        logger.info(
-                            f"Bo qua ghi dong {box_start_row} cot {column_number} "
-                            f"vi co cong thuc"
-                        )
-
-                    if not end_has_formula:
-                        worksheet.Cells(box_end_row, column_number).Value = box_end
-                    else:
-                        logger.info(
-                            f"Bo qua ghi dong {box_end_row} cot {column_number} "
-                            f"vi co cong thuc"
-                        )
-
-                    if not start_has_formula or not end_has_formula:
-                        logger.info(
-                            f"Da ghi From/To Ctn: {box_start}-{box_end} vao cot {column_number}"
-                        )
-
-                    processed_columns.add(column_number)
-                    columns_used += 1
-
-            logger.info(
-                f"Da ghi {written_count} cells, {columns_used} cot, "
-                f"tong {allocation_result.total_boxes} thung"
-            )
-            return written_count, columns_used
+                return written_count, columns_used
 
         except Exception as e:
             logger.error(f"Loi khi ghi so luong vao Excel: {e}", exc_info=True)
             raise
-        finally:
-            excel_app.Calculation = -4105  # xlCalculationAutomatic
-            excel_app.ScreenUpdating = True

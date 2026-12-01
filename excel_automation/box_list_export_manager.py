@@ -6,6 +6,7 @@ import logging
 import math
 
 from excel_automation.box_column_scanner import build_box_columns
+from excel_automation.com_state import bulk_mode
 from excel_automation.box_list_export_config import BoxListExportConfig
 from excel_automation.size_filter_config import SizeFilterConfig
 from excel_automation.utils import (
@@ -15,6 +16,8 @@ from excel_automation.utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+XL_TO_LEFT = -4159
 
 
 @dataclass
@@ -119,6 +122,38 @@ class BoxListExportManager:
         self.config = config
         self.size_filter_config = size_filter_config or SizeFilterConfig()
         self.last_diagnostics: Dict[str, Any] = {}
+        self._logged_column_probe = False
+
+    def _detect_last_column(self, worksheet: CDispatch, rows: List[int]) -> int:
+        last_column = 0
+        for row in rows:
+            try:
+                column = int(
+                    worksheet.Cells(row, worksheet.Columns.Count).End(XL_TO_LEFT).Column
+                )
+            except Exception as e:
+                logger.warning(f"Không dò được cột cuối ở dòng {row}: {e}")
+                continue
+            last_column = max(last_column, column)
+
+        if last_column <= 1:
+            raise RuntimeError("Không dò được cột cuối trên các dòng header")
+        return last_column
+
+    def _log_column_probe(self, worksheet: CDispatch, detected_column: int) -> None:
+        if self._logged_column_probe:
+            return
+        self._logged_column_probe = True
+        try:
+            used_range = worksheet.UsedRange
+            used_last_column = used_range.Column + used_range.Columns.Count - 1
+        except Exception as e:
+            logger.info(f"Không so sánh được với UsedRange: {e}")
+            return
+        logger.info(
+            f"Cột cuối theo UsedRange: {used_last_column}, "
+            f"theo dò header: {detected_column}"
+        )
 
     def _resolve_size_location(self, worksheet: CDispatch) -> Tuple[str, int, int]:
         size_column = self.size_filter_config.get_column()
@@ -165,12 +200,14 @@ class BoxListExportManager:
         read_errors: List[str] = []
 
         try:
-            used_range = worksheet.UsedRange
-            max_column = used_range.Column + used_range.Columns.Count - 1
+            max_column = self._detect_last_column(
+                worksheet, [box_start_row, box_end_row, carton_count_row]
+            )
             scan_end_column = max(39, max_column + 1)
+            self._log_column_probe(worksheet, max_column)
         except Exception as e:
-            read_errors.append(f"UsedRange: {e}")
-            logger.warning(f"Không đọc được UsedRange, dùng mặc định 39 cột: {e}")
+            read_errors.append(f"Cột cuối: {e}")
+            logger.warning(f"Không dò được cột cuối, dùng mặc định 39 cột: {e}")
             scan_end_column = 39
 
         try:
@@ -736,30 +773,27 @@ class BoxListExportManager:
         logger.info(f"Bắt đầu xuất danh sách thùng cho {len(selected_sizes)} sizes")
 
         try:
-            excel_app.ScreenUpdating = False
+            with bulk_mode(excel_app, manual_calculation=False):
+                box_ranges_dict = self.step_read_box_ranges(worksheet, selected_sizes)
 
-            box_ranges_dict = self.step_read_box_ranges(worksheet, selected_sizes)
-
-            result = self.step_analyze_and_build_result(
-                workbook, worksheet, selected_sizes,
-                box_ranges_dict, items_per_box
-            )
-
-            if result.success:
-                self.copy_to_clipboard(result.text)
-                logger.info(
-                    f"Hoàn thành xuất danh sách thùng: "
-                    f"{result.total_boxes} thùng, {result.total_columns} cột"
+                result = self.step_analyze_and_build_result(
+                    workbook, worksheet, selected_sizes,
+                    box_ranges_dict, items_per_box
                 )
 
-            return result
+                if result.success:
+                    self.copy_to_clipboard(result.text)
+                    logger.info(
+                        f"Hoàn thành xuất danh sách thùng: "
+                        f"{result.total_boxes} thùng, {result.total_columns} cột"
+                    )
+
+                return result
 
         except Exception as e:
             error_msg = f"Lỗi khi xuất danh sách thùng: {str(e)}"
             logger.error(error_msg, exc_info=True)
             return BoxListExportResult(success=False, error_message=error_msg)
-        finally:
-            excel_app.ScreenUpdating = True
     
     def _build_union_range(
         self,

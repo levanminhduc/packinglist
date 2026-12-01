@@ -11,18 +11,32 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_SCAN_END_COLUMN = 38
 
+XL_TO_LEFT = -4159
+HEADER_PROBE_ROWS = (14, 15, 16, 17, 18)
+
 BOX_SCAN_FAILED_STATUS = "Không đọc được dải thùng từ Excel - hãy bấm 🔄 Refresh Số Liệu"
 SIZE_SCAN_FAILED_STATUS = "Không đọc được số liệu size từ Excel - hãy bấm 🔄 Refresh Số Liệu"
 READ_FAILED_STATUS = "Lỗi khi đọc số liệu từ Excel"
 
 
 def _detect_scan_end_column(worksheet: Any) -> int:
-    try:
-        used_range = worksheet.UsedRange
-        return used_range.Column + used_range.Columns.Count - 1
-    except Exception as error:
-        logger.warning("Không đọc được UsedRange, dùng mặc định 38 cột: %s", error)
+    last_column = 0
+    for row in HEADER_PROBE_ROWS:
+        try:
+            column = int(
+                worksheet.Cells(row, worksheet.Columns.Count).End(XL_TO_LEFT).Column
+            )
+        except Exception as error:
+            logger.warning("Không dò được cột cuối ở dòng %s: %s", row, error)
+            continue
+        last_column = max(last_column, column)
+
+    if last_column <= 1:
+        logger.warning(
+            "Không dò được cột cuối, dùng mặc định %s cột", DEFAULT_SCAN_END_COLUMN
+        )
         return DEFAULT_SCAN_END_COLUMN
+    return last_column
 
 
 def _empty(scan_ok: bool, status: str) -> Dict[str, Any]:

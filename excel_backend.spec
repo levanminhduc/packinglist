@@ -43,6 +43,7 @@ a = Analysis(
         'backend.size_service',
         'backend.box_service',
         'backend.pdf_service',
+        'excel_automation.com_state',
         'excel_automation.excel_com_manager',
         'excel_automation.size_filter_config',
         'excel_automation.size_filter',
