@@ -4,10 +4,9 @@ import logging
 
 from excel_automation.quantity.carton_allocation_calculator import AllocationResult
 from excel_automation.sheet_utils import get_size_sort_key
+from excel_automation.template_layout import DEFAULT_BOX_START_COLUMN
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_BOX_START_COLUMN = 7
 
 
 @dataclass

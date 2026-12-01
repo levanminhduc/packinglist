@@ -19,7 +19,7 @@ Result: IN_PROGRESS
 | S4 | Chia excel_automation thành gói con | implementer (sonnet) | DONE | 17 dời, ~40 sửa import | pytest 519 passed; dotnet 94 passed; import mọi module ok | path_helper dùng parents[3] |
 | S5 | Tách tầng transport sidecar | implementer (sonnet) | DONE | 2 mới, 14 sửa | pytest 519 passed; dotnet 94 passed; 45 lệnh; so dòng cũ/mới: dời nguyên văn | rpc_server.py 299 → 199 dòng |
 | S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | DONE | 9 mới, 3 sửa | pytest 519 passed; dotnet 94 passed; test_excel_session.py không đổi; 45 lệnh đều resolve | excel_session.py 650 → 21 dòng; file lớn nhất trong session/ 152 dòng |
-| S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | RUNNING | | | |
+| S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | DONE | 11 | pytest 519, AC7 rg = 1, dotnet 94 | 2 delegate giữ lại ở ExcelCOMManager vì test gọi trực tiếp |
 | S8 | Dọn tài liệu và dữ liệu khách | implementer (sonnet) | PENDING | | | |
 | S9 | CLAUDE.md + Update brain | orchestrator | PENDING | | | |
 
@@ -67,6 +67,12 @@ Result: IN_PROGRESS
 - Check: pytest 519 passed; `git diff` test_excel_session.py và command_registry.py rỗng; so đa tập dòng: chỉ khác import / dòng class / pass / logger; dotnet 30 + 64 passed
 - Notes: _SessionSheetOps nằm ở session/pdf.py (chỉ import PDF dùng); _display_manager ở core (quantity và pdf cùng dùng).
 
+### S7 — implementer (sonnet) — DONE
+- Mới: excel_automation/template_layout.py (6 hằng số, tên và giá trị giữ nguyên); sheet_utils.convert_index_to_column_letter
+- Sửa: 4 manager bỏ bản đổi cột riêng, gọi sheet_utils; box_list_export_manager bỏ 2 bản số→chữ; module cũ import lại hằng số từ template_layout; excel_backend.spec thêm hiddenimport
+- Check: pytest 519 passed; `rg "ord\(char\) - ord\('A'\)"` = 1 dòng (sheet_utils.py:200); 6 hằng số chỉ định nghĩa ở template_layout.py; `git diff --stat -- python/tests` rỗng; dotnet 30 + 64 passed
+- Notes: 6 bản chữ→số giống hệt nhau (upper, không strip, rỗng → 0, không raise); 3 bản số→chữ trùng kết quả với n = 1..16384, 0, -1. ExcelCOMManager giữ `_column_letter_to_number` / `_number_to_column_letter` dạng delegate một dòng vì test_excel_com_manager gọi trực tiếp.
+
 ## Verification
 <!-- ví dụ: | 1 | test ✅ lint ❌ (2) | FAIL | 3 |   — ghi "skipped: small fix" ở cột Verifier nếu bỏ qua theo chính sách -->
 | Round | Runner (haiku) | Verifier (opus) | Blockers |
@@ -90,6 +96,8 @@ Result: IN_PROGRESS
 - NOTICED (S2): data/input/sample_orders.xlsx và data/output/*.xlsx (chưa track) lộ ra sau khi bỏ dòng ignore → S3 thêm lại ignore.
 
 - LEARNED (S5): file .py trong working tree là CRLF (autocrlf=true); script Python chạy qua heredoc bash biến chuỗi `\r\n` thành xuống dòng thật — sửa file chứa escape bằng Edit, không bằng heredoc.
+
+- NOTICED (S7): box_list_export_manager.py (~683) còn literal 7 và 38 làm mặc định scan_col_start / scan_col_end, chưa dùng hằng số template_layout.
 
 ## Retro notes
 <!-- /go ghi nhanh nguyên nhân dự đoán cho mỗi lần leo thang, blocker, PLAN_ISSUE; /retro dùng để rút bài học.

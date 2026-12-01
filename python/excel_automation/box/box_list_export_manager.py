@@ -10,6 +10,8 @@ from excel_automation.com.com_state import bulk_mode
 from excel_automation.box.box_list_export_config import BoxListExportConfig
 from excel_automation.config.size_filter_config import SizeFilterConfig
 from excel_automation.sheet_utils import (
+    convert_column_letter_to_index,
+    convert_index_to_column_letter,
     get_size_sort_key,
     normalize_size_value,
     find_last_data_row,
@@ -195,7 +197,7 @@ class BoxListExportManager:
         size_column, size_data_start_row, size_data_end_row = self._resolve_size_location(
             worksheet
         )
-        size_column_number = self._column_letter_to_number(size_column)
+        size_column_number = convert_column_letter_to_index(size_column)
 
         read_errors: List[str] = []
 
@@ -362,7 +364,7 @@ class BoxListExportManager:
             f"{sizes_matched}/{len(selected_sizes)} size đã chọn khớp, "
             f"{sizes_with_quantity} size có số lượng; "
             f"dải thùng dòng {box_start_row}/{box_end_row} cột "
-            f"{self._column_number_to_letter(start_col)}-{self._column_number_to_letter(end_col)} "
+            f"{convert_index_to_column_letter(start_col)}-{convert_index_to_column_letter(end_col)} "
             f"-> {len(column_box_info)} cột thùng hợp lệ"
         )
         if read_errors:
@@ -435,7 +437,7 @@ class BoxListExportManager:
         try:
             po_row = self.config.get_po_cell_row()
             po_col = self.config.get_po_cell_column()
-            col_num = self._column_letter_to_number(po_col)
+            col_num = convert_column_letter_to_index(po_col)
 
             cell_value = worksheet.Cells(po_row, col_num).Value
             if cell_value is not None:
@@ -452,7 +454,7 @@ class BoxListExportManager:
         try:
             color_row = self.config.get_color_cell_row()
             color_col = self.config.get_color_cell_column()
-            col_num = self._column_letter_to_number(color_col)
+            col_num = convert_column_letter_to_index(color_col)
 
             cell_value = worksheet.Cells(color_row, col_num).Value
             if cell_value is None:
@@ -593,7 +595,7 @@ class BoxListExportManager:
                     content_lines.append(str(box_number))
 
             columns = self.split_into_columns(content_lines)
-            start_col_num = self._column_letter_to_number(start_column)
+            start_col_num = convert_column_letter_to_index(start_column)
             font_size = self.config.get_data_font_size()
 
             new_sheet.Cells(start_row, start_col_num).Value = header
@@ -680,8 +682,8 @@ class BoxListExportManager:
             parts.append(
                 f"Không đọc được dải thùng ở dòng {diagnostics.get('box_start_row')} "
                 f"(từ thùng) và {diagnostics.get('box_end_row')} (đến thùng), "
-                f"cột {self._column_number_to_letter(diagnostics.get('scan_col_start', 7))}-"
-                f"{self._column_number_to_letter(diagnostics.get('scan_col_end', 38))}."
+                f"cột {convert_index_to_column_letter(diagnostics.get('scan_col_start', 7))}-"
+                f"{convert_index_to_column_letter(diagnostics.get('scan_col_end', 38))}."
             )
             parts.append("Kiểm tra hai dòng số thùng trong file có đúng vị trí không.")
         elif diagnostics.get('sizes_with_quantity', 0) == 0:
@@ -835,7 +837,7 @@ class BoxListExportManager:
                 return True, 0, []
 
             start_col_letter = "A"
-            end_col_letter = self._number_to_column_letter(last_col)
+            end_col_letter = convert_index_to_column_letter(last_col)
             range_str = f"{start_col_letter}{start_row}:{end_col_letter}{last_row}"
             raw_values = sheet.Range(range_str).Value
 
@@ -878,25 +880,4 @@ class BoxListExportManager:
             logger.error(f"Lỗi khi kiểm tra số thùng: {e}")
             return False, 0, []
 
-    def _number_to_column_letter(self, col_num: int) -> str:
-        result = ""
-        while col_num > 0:
-            col_num -= 1
-            result = chr(col_num % 26 + ord('A')) + result
-            col_num //= 26
-        return result
-
-    def _column_letter_to_number(self, column: str) -> int:
-        column = column.upper()
-        result = 0
-        for char in column:
-            result = result * 26 + (ord(char) - ord('A') + 1)
-        return result
-
-    def _column_number_to_letter(self, column_number: int) -> str:
-        letters = ""
-        while column_number > 0:
-            column_number, remainder = divmod(column_number - 1, 26)
-            letters = chr(ord('A') + remainder) + letters
-        return letters
 

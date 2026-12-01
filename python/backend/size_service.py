@@ -6,10 +6,9 @@ from excel_automation.box.box_column_scanner import (
     scan_size_columns_with_status,
 )
 from excel_automation.sheet_utils import convert_column_letter_to_index
+from excel_automation.template_layout import DEFAULT_SCAN_END_COLUMN
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_SCAN_END_COLUMN = 38
 
 XL_TO_LEFT = -4159
 HEADER_PROBE_ROWS = (14, 15, 16, 17, 18)

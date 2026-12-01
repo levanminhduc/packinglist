@@ -57,6 +57,7 @@ a = Analysis(
         'excel_automation.po_color.color_code_update_manager',
         'excel_automation.quantity.carton_allocation_calculator',
         'excel_automation.sheet_utils',
+        'excel_automation.template_layout',
         'excel_automation.pdf.pdf_po_parser',
         'excel_automation.pdf.pdf_text_extractor',
         'excel_automation.config.path_helper',

@@ -7,7 +7,10 @@ from win32com.client import CDispatch
 
 from excel_automation.com.com_state import bulk_mode, force_interactive
 from excel_automation.config.size_filter_config import SizeFilterConfig
+from excel_automation.template_layout import BOX_START_ROW, BOX_END_ROW
 from excel_automation.sheet_utils import (
+    convert_column_letter_to_index,
+    convert_index_to_column_letter,
     get_size_sort_key,
     normalize_size_value,
     find_last_data_row,
@@ -17,8 +20,6 @@ from excel_automation.sheet_utils import (
 logger = logging.getLogger(__name__)
 
 XL_TO_RIGHT = -4161
-BOX_START_ROW = 15
-BOX_END_ROW = 16
 BOX_CHAIN_PATTERN = re.compile(r'^=\$?[A-Z]{1,2}\$?16\+1$', re.IGNORECASE)
 
 
@@ -773,19 +774,10 @@ class ExcelCOMManager:
                 self.excel_app.ScreenUpdating = True
 
     def _column_letter_to_number(self, column: str) -> int:
-        column = column.upper()
-        result = 0
-        for char in column:
-            result = result * 26 + (ord(char) - ord('A') + 1)
-        return result
-    
+        return convert_column_letter_to_index(column)
+
     def _number_to_column_letter(self, col_num: int) -> str:
-        result = ""
-        while col_num > 0:
-            col_num -= 1
-            result = chr(col_num % 26 + ord('A')) + result
-            col_num //= 26
-        return result
+        return convert_index_to_column_letter(col_num)
 
     def _cleanup_on_error(self) -> None:
         try:

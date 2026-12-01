@@ -2,7 +2,7 @@ import re
 from typing import Tuple, Optional
 import logging
 
-from excel_automation.sheet_utils import find_last_data_row
+from excel_automation.sheet_utils import find_last_data_row, convert_column_letter_to_index
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +14,7 @@ class POUpdateManager:
 
     def _find_last_data_row(self, worksheet, column: str = 'A') -> int:
         """Tự nhận diện dòng cuối cùng có dữ liệu."""
-        col_num = self._column_to_number(column)
+        col_num = convert_column_letter_to_index(column)
         return find_last_data_row(worksheet, col_num, 19)
     
     def get_data_range(self, worksheet, column: str = 'A') -> Tuple[int, int]:
@@ -24,7 +24,7 @@ class POUpdateManager:
     
     def get_current_po(self, worksheet, column: str = 'A') -> str:
         start_row = 19
-        col_num = self._column_to_number(column)
+        col_num = convert_column_letter_to_index(column)
 
         try:
             cell_value = worksheet.Cells(start_row, col_num).Value
@@ -58,11 +58,4 @@ class POUpdateManager:
             return False, "Giá trị không được để trống"
 
         return True, ""
-    
-    def _column_to_number(self, column: str) -> int:
-        column = column.upper()
-        result = 0
-        for char in column:
-            result = result * 26 + (ord(char) - ord('A') + 1)
-        return result
 

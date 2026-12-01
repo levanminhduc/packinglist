@@ -6,7 +6,7 @@ from excel_automation.com.com_state import bulk_mode
 from excel_automation.config.size_filter_config import SizeFilterConfig
 from excel_automation.quantity.box_column_planner import plan_box_columns
 from excel_automation.quantity.carton_allocation_calculator import AllocationResult
-from excel_automation.sheet_utils import get_size_sort_key, normalize_size_value, find_last_data_row
+from excel_automation.sheet_utils import get_size_sort_key, normalize_size_value, find_last_data_row, convert_column_letter_to_index
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +19,7 @@ class SizeQuantityDisplayManager:
 
     def _detect_end_row(self, worksheet: CDispatch, reference_column: str = 'A') -> int:
         """Tự nhận diện dòng cuối cùng có dữ liệu."""
-        col_num = self._column_letter_to_number(reference_column)
+        col_num = convert_column_letter_to_index(reference_column)
         start_row = self.config.get_start_row()
         return find_last_data_row(worksheet, col_num, start_row)
 
@@ -323,13 +323,6 @@ class SizeQuantityDisplayManager:
             f"Đã đọc số lượng hiện tại theo layout cho {len(current_quantities)} sizes"
         )
         return current_quantities
-
-    def _column_letter_to_number(self, column: str) -> int:
-        column = column.upper()
-        result = 0
-        for char in column:
-            result = result * 26 + (ord(char) - ord('A') + 1)
-        return result
 
     def _has_formula(self, worksheet: CDispatch, row: int, column: int) -> bool:
         try:

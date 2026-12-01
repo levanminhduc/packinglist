@@ -5,14 +5,13 @@ from typing import Any, Dict, List, Optional
 
 from backend.errors import RpcError
 from excel_automation.quantity.carton_allocation_calculator import CartonAllocationCalculator
+from excel_automation.template_layout import ITEMS_PER_BOX_COLUMN, ITEMS_PER_BOX_ROW
 
 logger = logging.getLogger(__name__)
 
 TOTAL_QTY_ROWS = (15, 16)
 TOTAL_QTY_LABELS = ("Tot QTY", "Total QTY")
 
-ITEMS_PER_BOX_ROW = 18
-ITEMS_PER_BOX_COLUMN = 7
 DIVISOR_PATTERN = re.compile(r'/\s*(\d+)\s*$')
 
 

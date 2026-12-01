@@ -199,3 +199,12 @@ def convert_column_letter_to_index(column_letter: str) -> int:
     for char in column_letter.upper():
         result = result * 26 + (ord(char) - ord('A') + 1)
     return result
+
+
+def convert_index_to_column_letter(index: int) -> str:
+    result = ""
+    while index > 0:
+        index -= 1
+        result = chr(index % 26 + ord('A')) + result
+        index //= 26
+    return result
