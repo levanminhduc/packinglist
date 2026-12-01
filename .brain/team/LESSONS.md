@@ -1,13 +1,18 @@
 # Lessons & upgrade proposals
 <!-- Do /retro quản lý. Bạn chỉ cần đổi Status của đề xuất: PROPOSED → APPROVED hoặc REJECTED, rồi chạy /retro apply. -->
 
-Reviewed runs: (none)
+Reviewed runs: F-012
 
 ## Lessons
 <!-- Mỗi bài học một dòng. Cause: agent-prompt | tagging | spec-quality | project-knowledge | verifier-miss | one-off
      ví dụ: | L-001 | implementer không chạy lint trước khi báo DONE | agent-prompt | implementer | F-012 S1, F-014 S3 | 2 | -->
 | ID | Lesson | Cause | Agent / file | Evidence | Count |
 |---|---|---|---|---|---|
+| L-001 | Spec dời file cấu hình mà chưa kiểm tra code đọc file đó từ đâu (`load_dotenv` tìm `.env` ở gốc) nên phải sửa spec giữa chừng | spec-quality | commands/feature.md | F-012 S3 | 1 |
+| L-002 | Bước thuần cơ học có Check rõ (git rm, sửa .gitignore) bị gắn [sonnet]; orchestrator tự làm thay vì giao | tagging | commands/feature.md | F-012 S8 | 1 |
+| L-003 | Tách file thành gói con làm test canh dùng `glob("*.py")` mất phạm vi quét mà spec không nêu; verifier bắt được ở mức nit | spec-quality | commands/feature.md | F-012 S6 | 1 |
+| L-004 | Sửa file bằng script Python qua heredoc bash làm hỏng chuỗi escape (`\r\n`, `\b`) trên working tree CRLF; đã ghi KNOWLEDGE [edit] | project-knowledge | KNOWLEDGE.md | F-012 S5, F-012 S9 | 1 |
+| L-005 | `git add -A` kèm pathspec không tồn tại thất bại im lặng, commit thiếu file phải amend | one-off | orchestrator | F-012 S2 | 1 |
 
 ## Proposals
 <!-- ví dụ:
