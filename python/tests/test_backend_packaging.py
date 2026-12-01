@@ -82,6 +82,14 @@ class TestBackendSpec(unittest.TestCase):
             "backend.size_service",
             "backend.box_service",
             "backend.pdf_service",
+            "backend.session.core",
+            "backend.session.workbook",
+            "backend.session.sizes",
+            "backend.session.quantity",
+            "backend.session.po_color",
+            "backend.session.box",
+            "backend.session.pdf",
+            "backend.session.config",
         ):
             self.assertIn(f"'{module}'", self.text)
 

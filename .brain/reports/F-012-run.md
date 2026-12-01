@@ -18,8 +18,8 @@ Result: IN_PROGRESS
 | S3 | Dời hai nửa csharp/ và python/ | orchestrator | DONE | ~95 dời, 13 sửa | pytest 519 passed; dotnet 94 passed (trước và sau build); build_csharp.ps1 exit 0 | .env.example ở lại gốc |
 | S4 | Chia excel_automation thành gói con | implementer (sonnet) | DONE | 17 dời, ~40 sửa import | pytest 519 passed; dotnet 94 passed; import mọi module ok | path_helper dùng parents[3] |
 | S5 | Tách tầng transport sidecar | implementer (sonnet) | DONE | 2 mới, 14 sửa | pytest 519 passed; dotnet 94 passed; 45 lệnh; so dòng cũ/mới: dời nguyên văn | rpc_server.py 299 → 199 dòng |
-| S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | RUNNING | | | |
-| S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | PENDING | | | |
+| S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | DONE | 9 mới, 3 sửa | pytest 519 passed; dotnet 94 passed; test_excel_session.py không đổi; 45 lệnh đều resolve | excel_session.py 650 → 21 dòng; file lớn nhất trong session/ 152 dòng |
+| S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | RUNNING | | | |
 | S8 | Dọn tài liệu và dữ liệu khách | implementer (sonnet) | PENDING | | | |
 | S9 | CLAUDE.md + Update brain | orchestrator | PENDING | | | |
 
@@ -60,6 +60,12 @@ Result: IN_PROGRESS
 - Sửa: rpc_server.py (còn framing, serve, main; khối __main__ rút về `sys.exit(main())`), 5 module backend, 7 file test (import + đích patch), excel_backend.spec, test_backend_packaging (thêm 2 module)
 - Check: pytest 519 passed; dotnet 30 + 64 passed; `command_names()` = 45; orchestrator so đa tập dòng của rpc_server cũ với 3 file mới: chỉ khác dòng import và khối __main__
 - Notes: log của ComWorker nay mang tên logger `backend.com_worker` (trước là `backend.rpc_server`).
+
+### S6 — implementer (sonnet) — DONE
+- Mới: backend/session/{core 99, workbook 152, sizes 63, quantity 96, po_color 50, box 36, pdf 141, config 59}.py; excel_session.py chỉ còn lớp ghép mixin (SessionCore cuối MRO)
+- Sửa: excel_backend.spec (hiddenimports backend.session.*), test_backend_packaging (thêm 8 module)
+- Check: pytest 519 passed; `git diff` test_excel_session.py và command_registry.py rỗng; so đa tập dòng: chỉ khác import / dòng class / pass / logger; dotnet 30 + 64 passed
+- Notes: _SessionSheetOps nằm ở session/pdf.py (chỉ import PDF dùng); _display_manager ở core (quantity và pdf cùng dùng).
 
 ## Verification
 <!-- ví dụ: | 1 | test ✅ lint ❌ (2) | FAIL | 3 |   — ghi "skipped: small fix" ở cột Verifier nếu bỏ qua theo chính sách -->
