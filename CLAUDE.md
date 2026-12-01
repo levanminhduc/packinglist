@@ -4,41 +4,30 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Excel Automation for textile/garment packing lists. Windows-only Python app using tkinter GUI and COM automation to control live Microsoft Excel instances. Domain: apparel export — PO numbers, size ranges (numeric 044–060 or letter XS–XXXL), color codes, carton allocation.
+Excel Automation for textile/garment packing lists. Windows-only desktop app: a C# WinForms UI drives a Python sidecar over JSON-RPC, and the sidecar controls a live Microsoft Excel instance through COM. Domain: apparel export — PO numbers, size ranges (numeric 044–060 or letter XS–XXXL), color codes, carton allocation.
 
-Three entry points:
-- `excel_realtime_controller.py` — Main GUI app (tkinter + COM)
-- `excel_viewer.py` — Read-only Excel viewer with validation
-- `main.py` — CLI interactive menu for batch scripts
+Two halves, one process each:
+- `csharp/` — WinForms app `ExcelRealtimeController.exe` (project `ExcelController.UI`), the only entry point users run
+- `python/` — sidecar `python -m backend` (packaged as `backend/excel_backend.exe`), spawned by the UI
 
 ## Commands
 
 ```bash
 # Setup
-python -m venv venv && venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r python/requirements.txt
 copy .env.example .env
 
-# Run apps
-python excel_realtime_controller.py   # Main GUI (tkinter, dang duoc thay the)
-python excel_viewer.py                # Viewer
-python main.py                        # CLI menu
+# Run the app (dev) — spawns the sidecar itself
+dotnet run --project csharp/ExcelController.UI
 
-# Run the C# app (dev)
-dotnet run --project ExcelController.UI    # tu spawn sidecar bang `python -m backend`
-
-# Run the sidecar alone (debug giao thuc RPC)
-python -m backend                     # doc JSON-RPC tren stdin, log ra stderr
+# Run the sidecar alone (debug giao thuc RPC): JSON-RPC on stdin, logs on stderr
+cd python && python -m backend
 
 # Tests
-pytest tests/                              # All Python tests
-pytest tests/ --cov=excel_automation       # With coverage
-pytest tests/test_reader.py -v             # Single test file
-dotnet test ExcelController.sln            # All C# tests
-
-# Build to .exe
-pyinstaller excel_realtime_controller.spec --clean --noconfirm
-# Output: dist/ExcelRealtimeController/ExcelRealtimeController.exe
+python -m pytest python/tests                       # All Python tests
+python -m pytest python/tests/test_size_service.py -v   # Single test file
+python -m pytest python/tests/test_live_excel_e2e.py -v # Needs a real Excel
+dotnet test csharp/ExcelController.sln              # All C# tests
 
 # Build the C# app + backend together
 .\build_csharp.ps1
@@ -48,44 +37,56 @@ pyinstaller excel_realtime_controller.spec --clean --noconfirm
 
 `EXCELCTL_PYTHON` tro toi interpreter dung cho sidecar khi chay o che do dev.
 Mac dinh: `%LOCALAPPDATA%\miniconda3\python.exe`, neu khong co thi dung `python` tren PATH.
+Repo khong co venv: chay pytest bang chinh interpreter do.
 
 ## Architecture
 
 ```
-excel_automation/   # Core business logic — NO tkinter/UI imports
-backend/            # Sidecar JSON-RPC: rpc_server, excel_session, *_service — NO tkinter/UI imports
-ExcelController.Ipc/    # C# transport: framing, RpcClient, PythonSidecar, BackendLocator
-ExcelController.UI/     # C# WinForms: MainForm, Tabs/ (mot tab = mot file), Dialogs/
-ui/                 # All tkinter GUI code (legacy, dang duoc thay the)
-config/             # Settings from .env via python-dotenv
-scripts/            # Standalone automation scripts
-tests/              # pytest + unittest
-data/
-  template_configs/ # JSON configs (size_filter, dialog, box_list)
-  validation_rules/ # JSON validation rule definitions
-  templates/        # Excel template files
+csharp/
+  ExcelController.sln
+  ExcelController.Ipc/        # Transport: framing, RpcClient, PythonSidecar, BackendLocator
+  ExcelController.UI/         # WinForms: MainForm, Sections/, Dialogs/, Dto/
+  ExcelController.*.Tests/    # xUnit
+python/
+  backend/                    # Sidecar JSON-RPC — NO UI imports
+    rpc_server.py             #   framing, serve loop, main
+    errors.py, com_worker.py  #   RpcError, COM worker thread + busy retry
+    command_registry.py       #   COMMANDS: ten lenh -> handler
+    excel_session.py          #   ExcelSession = cac mixin trong session/
+    session/                  #   core, workbook, sizes, quantity, po_color, box, pdf, config
+    *_service.py              #   quantity, size, box, pdf
+  excel_automation/           # Business logic on COM — NO UI imports
+    sheet_utils.py            #   normalize_size_value, doi chu cot <-> so
+    template_layout.py        #   hang so dong/cot cua template packing list
+    com/                      #   ExcelCOMManager, com_state (bulk_mode)
+    sizes/ quantity/ box/ pdf/ po_color/
+    config/                   #   size_filter_config, dialog_config_manager, path_helper, settings
+  tests/                      # pytest + unittest; fixtures/ chua file mau
+  excel_backend.spec          # PyInstaller
+  requirements.txt
+data/template_configs/        # JSON configs (size_filter, dialog, box_list)
+logs/
+build_csharp.ps1
 ```
 
-**Business logic and UI are strictly separated.** `excel_automation/` contains zero GUI imports; `ui/` handles all tkinter code.
+**UI and business logic live in different processes.** The C# side never touches Excel; everything goes through an RPC command registered in `python/backend/command_registry.py`. Adding or renaming a command is a contract change on both sides (`ExcelController.UI/Dto`, `BackendContractTests`).
 
 ### Key Patterns
 
-- **Manager pattern**: Each domain concern has a dedicated manager class (`ExcelCOMManager`, `SizeFilterManager`, `POUpdateManager`, `ColorCodeUpdateManager`, `SizeQuantityDisplayManager`, `BoxListExportManager`)
-- **JSON config persistence**: Each manager has its own config class with `DEFAULT_CONFIG`, `_load_config()`, `_save_config()`, `_merge_with_defaults()`. Configs live in `data/template_configs/`
-- **Dual-mode paths**: `excel_automation/path_helper.py` detects `sys.frozen` — script mode uses project root, `.exe` mode uses `%APPDATA%/ExcelRealtimeController` for user data
-- **COM automation**: `excel_com_manager.py` uses `win32com.client` to control a live Excel instance. Bulk operations wrap with `ScreenUpdating = False/True` for performance
-- **Size normalization**: `utils.normalize_size_value()` handles COM float returns (38.0 -> "038"), rounds half-sizes, preserves letter sizes
+- **Manager pattern**: one class per domain concern (`ExcelCOMManager`, `POUpdateManager`, `ColorCodeUpdateManager`, `SizeQuantityDisplayManager`, `BoxListExportManager`)
+- **Session mixins**: `ExcelSession` composes one mixin per command group from `backend/session/`; shared state lives in `SessionCore`
+- **JSON config persistence**: each config class has `DEFAULT_CONFIG`, `_load_config()`, `_save_config()`, `_merge_with_defaults()`. Configs live in `data/template_configs/`
+- **Dual-mode paths**: `excel_automation/config/path_helper.py` detects `sys.frozen` — script mode uses the repo root, `.exe` mode uses `%APPDATA%/ExcelRealtimeController` for user data
+- **COM automation**: all COM calls run on the `ComWorker` thread. Bulk operations wrap with `com_state.bulk_mode` (`ScreenUpdating = False/True`)
+- **Size normalization**: `sheet_utils.normalize_size_value()` handles COM float returns (38.0 -> "038"), rounds half-sizes, preserves letter sizes
+- **Packaging**: a new Python module must be added to `hiddenimports` in `python/excel_backend.spec`; `test_backend_packaging.py` checks it
 
 ### Key Constants
 
 - Data rows start at row 19 (rows 1–18 are header/info in packing list template)
 - Default size column: F, default row range: 19–59 (configurable via `size_filter_config.json`)
-- Auto-save delay: 10 seconds (`AUTO_SAVE_DELAY_MS = 10000`)
-- Auto-refresh polling: 3 seconds
-
-### Main UI Module
-
-`ui/excel_realtime_controller.py` (~63KB) contains the primary `ExcelRealtimeController` class with all main window logic: file open, sheet selection, size scanning, checkbox controls, PO/color/quantity dialogs, auto-save, auto-refresh.
+- Template rows/columns shared between modules: `python/excel_automation/template_layout.py`
+- Auto-save delay: 10 seconds; auto-refresh polling: 3 seconds (`MainForm.PollIntervalMs`)
 
 ## Agent & Subagent Rules
 
@@ -96,14 +97,14 @@ data/
 - **Language**: Always reply in Vietnamese. All user-facing text and error messages are in Vietnamese
 - **No code comments**: Do not add comments in code
 - **No markdown documentation**: Do not create markdown documentation files
-- **Type hints**: Used throughout all modules
-- **Logging**: Every module uses `logging.getLogger(__name__)`; logs go to `logs/` directory
-- **Error handling**: Public methods use try/except with `logger.error()` and re-raise as `RuntimeError` with Vietnamese messages
-- **Callback pattern**: UI dialogs accept `on_save_callback: Callable` parameters
+- **Type hints**: Used throughout all Python modules
+- **Logging**: Every Python module uses `logging.getLogger(__name__)`; logs go to `logs/` directory
+- **Error handling**: Public methods use try/except with `logger.error()` and re-raise as `RuntimeError` with Vietnamese messages; the sidecar maps them to `RpcError`
+- **C# UI**: one section or dialog per file under `Sections/` and `Dialogs/`
 
 ## Dependencies
 
-Key libraries: `pandas`, `openpyxl`, `xlsxwriter`, `pywin32` (COM), `pdfplumber`, `pytesseract`, `Pillow`. Full list in `requirements.txt`.
+Python: `pywin32` (COM), `pdfplumber`, `pdf2image`, `pytesseract`, `Pillow`, `liteparse`, `python-dotenv`. Full list in `python/requirements.txt`. C#: .NET 8 (`net8.0-windows`).
 
 Requires Windows with Microsoft Excel installed for COM automation features.
 
@@ -147,11 +148,12 @@ Rules that always hold:
 | commit · push · mở PR | chỉ khi người dùng yêu cầu (`/ship <ID> [push|pr]`, hoặc `/ship quick "…" [push]` cho sửa nhỏ) |
 | sửa agent, command, hook, settings | chỉ qua `/retro apply`, và luôn hỏi lại |
 
-## Project commands  <!-- ĐIỀN cho từng repo; /brain-init sẽ đề xuất -->
-- Install:   <pnpm i | go mod download | composer install>
-- Test:      <pnpm test | go test ./... | vendor/bin/phpunit | ctest --test-dir build>
-- Lint:      <pnpm lint | golangci-lint run | vendor/bin/phpstan>
-- Typecheck: <pnpm tsc --noEmit | vue-tsc --noEmit>
-- Build:     <pnpm build | go build ./... | cmake --build build>
+## Project commands
+- Install:   `"$LOCALAPPDATA/miniconda3/python.exe" -m pip install -r python/requirements.txt` · `dotnet restore csharp/ExcelController.sln`
+- Test:      `"$LOCALAPPDATA/miniconda3/python.exe" -m pytest python/tests -q` · `dotnet test csharp/ExcelController.sln`
+- Lint:      chưa có
+- Typecheck: chưa có (C#: trình biên dịch khi `dotnet build`)
+- Build:     `.\build_csharp.ps1` (PyInstaller cho backend + `dotnet publish` cho UI, ra `dist/ExcelController/`)
 
-## Conventions  <!-- ĐIỀN: quy ước đặt tên, xử lý lỗi, cấu trúc thư mục, style test -->
+## Conventions
+Xem mục Conventions ở trên. Test Python dùng fake COM trong `python/tests/fakes.py`; test cần Excel thật chỉ có `test_live_excel_e2e.py`.
