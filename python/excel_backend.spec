@@ -27,6 +27,8 @@ a = Analysis(
         'dotenv',
         'excel_automation.config.settings',
         'backend.rpc_server',
+        'backend.errors',
+        'backend.com_worker',
         'backend.command_registry',
         'backend.excel_session',
         'backend.quantity_service',

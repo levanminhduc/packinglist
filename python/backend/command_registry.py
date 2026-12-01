@@ -1,7 +1,7 @@
 import logging
 from typing import Any, Callable, Dict, List
 
-from backend.rpc_server import SIDECAR_VERSION
+from backend.errors import SIDECAR_VERSION
 
 logger = logging.getLogger(__name__)
 

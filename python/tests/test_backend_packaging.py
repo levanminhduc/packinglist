@@ -74,6 +74,8 @@ class TestBackendSpec(unittest.TestCase):
     def test_every_backend_module_is_declared(self):
         for module in (
             "backend.rpc_server",
+            "backend.errors",
+            "backend.com_worker",
             "backend.command_registry",
             "backend.excel_session",
             "backend.quantity_service",

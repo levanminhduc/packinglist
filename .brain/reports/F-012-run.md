@@ -17,8 +17,8 @@ Result: IN_PROGRESS
 | S2 | Xóa code cũ | implementer (sonnet) | DONE | 35 xóa, 7 sửa | pytest 519 passed (556 − 37 test của code đã xóa); dotnet 94 passed; 45 lệnh | |
 | S3 | Dời hai nửa csharp/ và python/ | orchestrator | DONE | ~95 dời, 13 sửa | pytest 519 passed; dotnet 94 passed (trước và sau build); build_csharp.ps1 exit 0 | .env.example ở lại gốc |
 | S4 | Chia excel_automation thành gói con | implementer (sonnet) | DONE | 17 dời, ~40 sửa import | pytest 519 passed; dotnet 94 passed; import mọi module ok | path_helper dùng parents[3] |
-| S5 | Tách tầng transport sidecar | implementer (sonnet) | RUNNING | | | |
-| S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | PENDING | | | |
+| S5 | Tách tầng transport sidecar | implementer (sonnet) | DONE | 2 mới, 14 sửa | pytest 519 passed; dotnet 94 passed; 45 lệnh; so dòng cũ/mới: dời nguyên văn | rpc_server.py 299 → 199 dòng |
+| S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | RUNNING | | | |
 | S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | PENDING | | | |
 | S8 | Dọn tài liệu và dữ liệu khách | implementer (sonnet) | PENDING | | | |
 | S9 | CLAUDE.md + Update brain | orchestrator | PENDING | | | |
@@ -55,6 +55,12 @@ Result: IN_PROGRESS
 - Sửa import: 19 file test, 3 file backend, các module đã dời, excel_backend.spec (bỏ datas config, hiddenimports theo đường mới)
 - Check: pytest 519 passed; rg đường import cũ rỗng; import toàn bộ module ok; dotnet 30 + 64 passed; không sinh python/data, python/logs
 
+### S5 — implementer (sonnet) — DONE
+- Mới: backend/errors.py (RpcError, SIDECAR_VERSION), backend/com_worker.py (ComWorker, _is_busy_error, hằng số retry)
+- Sửa: rpc_server.py (còn framing, serve, main; khối __main__ rút về `sys.exit(main())`), 5 module backend, 7 file test (import + đích patch), excel_backend.spec, test_backend_packaging (thêm 2 module)
+- Check: pytest 519 passed; dotnet 30 + 64 passed; `command_names()` = 45; orchestrator so đa tập dòng của rpc_server cũ với 3 file mới: chỉ khác dòng import và khối __main__
+- Notes: log của ComWorker nay mang tên logger `backend.com_worker` (trước là `backend.rpc_server`).
+
 ## Verification
 <!-- ví dụ: | 1 | test ✅ lint ❌ (2) | FAIL | 3 |   — ghi "skipped: small fix" ở cột Verifier nếu bỏ qua theo chính sách -->
 | Round | Runner (haiku) | Verifier (opus) | Blockers |
@@ -76,6 +82,8 @@ Result: IN_PROGRESS
 
 - LEARNED (S2): `import config.settings` trước đây tự tạo data/{input,output,templates,backup} và logs/; nay không còn, rpc_server tự tạo logs/.
 - NOTICED (S2): data/input/sample_orders.xlsx và data/output/*.xlsx (chưa track) lộ ra sau khi bỏ dòng ignore → S3 thêm lại ignore.
+
+- LEARNED (S5): file .py trong working tree là CRLF (autocrlf=true); script Python chạy qua heredoc bash biến chuỗi `\r\n` thành xuống dòng thật — sửa file chứa escape bằng Edit, không bằng heredoc.
 
 ## Retro notes
 <!-- /go ghi nhanh nguyên nhân dự đoán cho mỗi lần leo thang, blocker, PLAN_ISSUE; /retro dùng để rút bài học.

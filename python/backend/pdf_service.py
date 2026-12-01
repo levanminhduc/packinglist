@@ -1,7 +1,7 @@
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from backend.rpc_server import RpcError
+from backend.errors import RpcError
 
 logger = logging.getLogger(__name__)
 

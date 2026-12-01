@@ -8,13 +8,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from backend.command_registry import LONG_RUNNING_METHODS, PROGRESS_METHODS
-from backend.rpc_server import (
-    DEFAULT_CALL_TIMEOUT_SECONDS,
+from backend.com_worker import (
     MAX_RETRY_SECONDS,
     RETRY_HRESULTS,
     RPC_E_CALL_REJECTED,
     ComWorker,
-    RpcError,
+)
+from backend.errors import RpcError
+from backend.rpc_server import (
+    DEFAULT_CALL_TIMEOUT_SECONDS,
     read_message,
     serve,
 )
@@ -179,12 +181,12 @@ class TestComWorkerRetry(unittest.TestCase):
         self.assertEqual(lan["so"], 1)
 
     def test_bo_cuoc_sau_khi_het_thoi_gian_thu_lai(self):
-        import backend.rpc_server as rpc_server
+        import backend.com_worker as com_worker
 
-        goc_max = rpc_server.MAX_RETRY_SECONDS
-        goc_delay = rpc_server.RETRY_DELAY_SECONDS
-        rpc_server.MAX_RETRY_SECONDS = 0.2
-        rpc_server.RETRY_DELAY_SECONDS = 0.01
+        goc_max = com_worker.MAX_RETRY_SECONDS
+        goc_delay = com_worker.RETRY_DELAY_SECONDS
+        com_worker.MAX_RETRY_SECONDS = 0.2
+        com_worker.RETRY_DELAY_SECONDS = 0.01
 
         def luon_ban():
             raise FakeComError(RPC_E_CALL_REJECTED)
@@ -196,8 +198,8 @@ class TestComWorkerRetry(unittest.TestCase):
                 worker.call(luon_ban)
         finally:
             worker.stop()
-            rpc_server.MAX_RETRY_SECONDS = goc_max
-            rpc_server.RETRY_DELAY_SECONDS = goc_delay
+            com_worker.MAX_RETRY_SECONDS = goc_max
+            com_worker.RETRY_DELAY_SECONDS = goc_delay
 
         self.assertEqual(goc_max, MAX_RETRY_SECONDS)
 

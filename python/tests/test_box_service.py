@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from backend.box_service import EXPORT_STEPS, BoxExportSession
-from backend.rpc_server import RpcError
+from backend.errors import RpcError
 
 
 class FakeExcelApp:

@@ -6,7 +6,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional
 from backend import quantity_service
 from backend.box_service import BoxExportSession
 from backend.pdf_service import FIRST_WRITE_STEP, PdfImportSession
-from backend.rpc_server import RpcError
+from backend.errors import RpcError
 from backend.size_service import load_size_layout
 from excel_automation.quantity.box_column_planner import count_box_columns, plan_box_columns
 from excel_automation.box.box_list_export_config import BoxListExportConfig

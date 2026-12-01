@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from backend.com_worker import ComWorker
+from backend.errors import RpcError
 from backend.rpc_server import (
-    ComWorker,
-    RpcError,
     read_message,
     serve,
     take_protocol_stdout,
