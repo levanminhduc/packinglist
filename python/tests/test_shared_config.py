@@ -73,7 +73,7 @@ class TestConfigManagersAgreeOnPaths(unittest.TestCase):
 class TestTkinterIsGone(unittest.TestCase):
 
     def test_the_backend_does_not_depend_on_the_tkinter_app(self):
-        backend_files = list((PROJECT_ROOT / "backend").glob("*.py"))
+        backend_files = list((PROJECT_ROOT / "backend").rglob("*.py"))
 
         self.assertGreater(len(backend_files), 0)
         for path in backend_files:

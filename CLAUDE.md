@@ -77,9 +77,9 @@ build_csharp.ps1
 - **Session mixins**: `ExcelSession` composes one mixin per command group from `backend/session/`; shared state lives in `SessionCore`
 - **JSON config persistence**: each config class has `DEFAULT_CONFIG`, `_load_config()`, `_save_config()`, `_merge_with_defaults()`. Configs live in `data/template_configs/`
 - **Dual-mode paths**: `excel_automation/config/path_helper.py` detects `sys.frozen` — script mode uses the repo root, `.exe` mode uses `%APPDATA%/ExcelRealtimeController` for user data
-- **COM automation**: all COM calls run on the `ComWorker` thread. Bulk operations wrap with `com_state.bulk_mode` (`ScreenUpdating = False/True`)
+- **COM automation**: all COM calls run on the `ComWorker` thread. Bulk operations turn `ScreenUpdating` off/on, mostly through `com_state.bulk_mode` (`SessionCore.bulk` and a few manual toggles still exist)
 - **Size normalization**: `sheet_utils.normalize_size_value()` handles COM float returns (38.0 -> "038"), rounds half-sizes, preserves letter sizes
-- **Packaging**: a new Python module must be added to `hiddenimports` in `python/excel_backend.spec`; `test_backend_packaging.py` checks it
+- **Packaging**: a new Python module must be added to `hiddenimports` in `python/excel_backend.spec`; `test_backend_packaging.py` checks the `backend` modules
 
 ### Key Constants
 

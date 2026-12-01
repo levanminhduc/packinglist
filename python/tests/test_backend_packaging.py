@@ -104,7 +104,7 @@ class TestBackendPackageImports(unittest.TestCase):
 
     def test_no_backend_module_imports_tkinter_or_ui(self):
         offenders = []
-        for module in sorted((PYTHON_ROOT / "backend").glob("*.py")):
+        for module in sorted((PYTHON_ROOT / "backend").rglob("*.py")):
             text = module.read_text(encoding="utf-8")
             for line in text.splitlines():
                 if re.match(r"\s*(import|from)\s+(tkinter|ui)\b", line):

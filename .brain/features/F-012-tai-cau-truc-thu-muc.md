@@ -1,5 +1,5 @@
 # F-012 Tái cấu trúc thư mục và dọn code (không đổi hành vi)
-Status: IN_PROGRESS
+Status: DONE
 Related: F-010 extends (đổi cách C# tìm sidecar ở chế độ dev) · F-011 bị gỡ bỏ
 Complexity: hard
 Risk: normal

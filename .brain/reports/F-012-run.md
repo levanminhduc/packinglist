@@ -1,12 +1,13 @@
 # Run report — F-012 Tái cấu trúc thư mục và dọn code
 Spec: ../features/F-012-tai-cau-truc-thu-muc.md
 Mode: auto
-Started: 2026-12-01   Finished: in progress
+Started: 2026-12-01   Finished: 2026-12-01
 Base: f5fef54   Dirty at start: .brain/REGISTRY.md, .brain/features/F-012-*.md (spec của chính việc này); 7 file xlsx/pdf khách chưa track
-Result: IN_PROGRESS
+Result: PASS
 
 ## Summary
 <!-- Orchestrator viết khi kết thúc: 3–5 dòng cho người đọc lướt -->
+Repo chia thành `csharp/` và `python/`; viewer tkinter, khung Excel/pandas chung, CLI, scripts và 8 gói pip không dùng đã xóa. `excel_automation` chia 6 gói con, `rpc_server` tách `errors` + `com_worker`, `ExcelSession` (trước ~700 dòng) thành 8 mixin trong `backend/session/`. Đổi chữ cột ↔ số còn một bản trong `sheet_utils`; 6 hằng số template về `template_layout`. Hành vi và 45 lệnh RPC không đổi: pytest 519, dotnet 94 (trước và sau build), e2e Excel thật 16/16; verifier PASS vòng 1, không blocker. Chưa làm: bấm thử UI trên bản build (cần người dùng).
 
 ## Steps
 <!-- Status: PENDING · RUNNING → kết thúc là DONE · SKIPPED · FAILED · PLAN_ISSUE (leo thang ghi ở bảng Escalations)
@@ -21,7 +22,7 @@ Result: IN_PROGRESS
 | S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | DONE | 9 mới, 3 sửa | pytest 519 passed; dotnet 94 passed; test_excel_session.py không đổi; 45 lệnh đều resolve | excel_session.py 650 → 21 dòng; file lớn nhất trong session/ 152 dòng |
 | S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | DONE | 11 | pytest 519, AC7 rg = 1, dotnet 94 | 2 delegate giữ lại ở ExcelCOMManager vì test gọi trực tiếp |
 | S8 | Dọn tài liệu và dữ liệu khách | orchestrator | DONE | 14 | git ls-files xlsx/pdf chỉ còn fixtures; AC1 đúng | việc cơ học, orchestrator tự làm thay implementer |
-| S9 | CLAUDE.md + Update brain | orchestrator | PENDING | | | |
+| S9 | CLAUDE.md + Update brain | orchestrator | DONE | CLAUDE.md + 6 file brain | rg tkinter/main.py/excel_viewer trong CLAUDE.md = 0 | CLAUDE.md commit da5e7ba; brain chưa commit (chờ /ship) |
 
 ## Step log
 <!-- Thêm một khối ngay khi xong mỗi bước. Đây là nhật ký để xem lại và để chạy tiếp khi bị ngắt.
@@ -80,10 +81,16 @@ Result: IN_PROGRESS
 - Check: `git ls-files '*.xlsx' '*.pdf'` = python/tests/fixtures/6012.xlsx, Test.pdf; mục gốc được track: .agents .augment .brain .env.example .gitignore .mcp.json CLAUDE.md README.md build_csharp.ps1 csharp data docs kehoachpackinglist.md logs python
 - Notes: dọn thêm thư mục rác không track (ui/__pycache__, __pycache__ gốc, legend_images rỗng).
 
+### S9 — orchestrator — DONE
+- CLAUDE.md viết lại: Overview, Commands, Architecture, Key Patterns, Dependencies, Project commands; bỏ mọi nhắc tới tkinter, main.py, excel_viewer.py
+- Sau verifier: 2 test canh UI đổi `glob` → `rglob` để quét cả backend/session/ (18 test của 2 file pass); sửa 2 câu trong CLAUDE.md (bulk, packaging)
+- Brain: xem mục Brain updates
+
 ## Verification
 <!-- ví dụ: | 1 | test ✅ lint ❌ (2) | FAIL | 3 |   — ghi "skipped: small fix" ở cột Verifier nếu bỏ qua theo chính sách -->
 | Round | Runner (haiku) | Verifier (opus) | Blockers |
 |---|---|---|---|
+| 1 | pytest 519 ✅ · dotnet 30+64 ✅ · build_csharp.ps1 ✅ · dotnet sau build 94 ✅ (0 skip) · e2e Excel thật 16 ✅ · COMMANDS = 45 ✅ | PASS | 0 |
 
 ### Blockers & how they were fixed
 <!-- - R1 [S2] path:line — vấn đề → sửa ở R2 bởi implementer-high -->
@@ -108,19 +115,38 @@ Result: IN_PROGRESS
 
 - NOTICED (S8): README.md (giữ theo Q2) vẫn mô tả main.py, scripts/ và cấu trúc cũ (dòng 54-146).
 
+- NITS (verifier): test canh tkinter dùng `backend/*.py` nên không quét `backend/session/` → đã sửa thành rglob. CLAUDE.md nói quá về bulk_mode và test packaging → đã sửa. Các nit còn lại (hiddenimports thiếu box_column_planner, .env.example thừa biến, README cũ, Pillow, delegate) → BACKLOG.
+- NOTICED (runner): e2e Excel thật in faulthandler dump 0x80010108 dù pass → BACKLOG.
+- LEARNED (S9): heredoc bash cũng nuốt `\\b` trong chuỗi Python → KNOWLEDGE [edit].
+- Đã chép sang KNOWLEDGE: python3 treo, CRLF/heredoc, settings không tạo thư mục, tên logger đổi. Đã chép sang BACKLOG: mọi NOTICED còn mở.
+
 ## Retro notes
 <!-- /go ghi nhanh nguyên nhân dự đoán cho mỗi lần leo thang, blocker, PLAN_ISSUE; /retro dùng để rút bài học.
      ví dụ: - S3 escalation — tagging: bước có logic định dạng ngày, không nên gắn [haiku] -->
+- S3 sửa spec giữa chừng (`.env.example` ở lại gốc) — spec-quality: spec không kiểm tra `load_dotenv` tìm file từ đâu trước khi lên kế hoạch dời.
+- S8 gắn [sonnet] nhưng orchestrator tự làm (vài lệnh git) — tagging: bước thuần cơ học có Check rõ nên gắn [haiku].
+- S2 commit lần đầu thiếu file sửa vì `git add -A` kèm pathspec không tồn tại → amend — one-off.
 
 ## Cost check
 <!-- /go điền dòng Steps. Dòng Usage do BẠN điền nếu muốn so sánh: gõ /usage trước và sau khi chạy (model không tự chạy được /usage). -->
-- Steps by agent: haiku N · sonnet N · orchestrator N
+- Steps by agent: haiku 0 · sonnet 6 (tester 1, implementer 5) · orchestrator 3 (S3, S8, S9) · runner 1 · verifier 1
 - Usage (tuỳ chọn, bạn điền): before ...   after ...
 
 ## Contract changes
 <!-- từ CONTRACT DIFF của verifier. ví dụ: - + GET /reports?from&to -->
+- ~ BackendLocator (dev): tìm `<dir>/python/backend/rpc_server.py`, WorkingDirectory `<dir>/python`; nhánh exe đóng gói không đổi
+- ~ excel_backend.spec: nằm ở python/, datas `../data/template_configs`, hiddenimports theo gói con; bỏ datas config, validation_rules, templates
+- ~ build_csharp.ps1: PyInstaller chạy trong python/, publish `csharp/...csproj`; tên output không đổi
+- ~ Đường dẫn import Python: `excel_automation.<pkg>.<m>`, `utils` → `sheet_utils`, `config.settings` → `excel_automation.config.settings`, `RpcError` → `backend.errors`, `ComWorker` → `backend.com_worker`
+- + excel_automation.template_layout, sheet_utils.convert_index_to_column_letter, backend/session/ (8 mixin)
+- − config/ui_config.json, data/validation_rules/, data/templates/, packing_list_mapping.json, viewer, module Excel/pandas chung, CLI, scripts, 8 gói pip; `settings.validate()` và việc tự tạo thư mục khi import settings
+- = 45 lệnh RPC, `progress`, `error.data`, DTO C#, vị trí file config
 
 ## Brain updates
 <!-- ví dụ: - REGISTRY: F-012 → DONE · SYSTEM: APIs, Data · DECISIONS: D-004 · KNOWLEDGE: +1 · BACKLOG: +2 -->
+- REGISTRY: F-012 → DONE, F-011 → SUPERSEDED(by F-012) · SYSTEM: bảng Modules viết lại, đường dẫn, bỏ 2 dòng Data, Synced da5e7ba · DECISIONS: D-004, D-005, D-006 · KNOWLEDGE: +5, sửa 6, bỏ 1, đổi đường dẫn · BACKLOG: 10 mục [x], +10 mục, đổi đường dẫn · SCORECARD: run đầu tiên
 
 ## Open items
+- Người dùng bấm thử UI trên `dist/ExcelController/ExcelRealtimeController.exe` trước khi /ship (spec mục 8).
+- Chưa commit: 6 file brain, 2 file test (rglob), CLAUDE.md (2 câu). Chưa push gì.
+- Số dòng trong BACKLOG/KNOWLEDGE trỏ vào file đã tách (excel_session.py, rpc_server.py) được đánh dấu "dòng cũ".
