@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from excel_automation.duplicate_size_detector import DuplicateSizeDetector
+from excel_automation.sizes.duplicate_size_detector import DuplicateSizeDetector
 
 
 class TestDetectDuplicates(unittest.TestCase):

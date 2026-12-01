@@ -1310,7 +1310,7 @@ class TestPdfTextCommands(unittest.TestCase):
         self.session = ExcelSession(manager_factory=lambda config: FakeComManager())
 
     def test_reads_a_pdf_without_needing_a_workbook(self):
-        import excel_automation.pdf_text_extractor as extractor
+        import excel_automation.pdf.pdf_text_extractor as extractor
         original = extractor.extract_pdf_text
         extractor.extract_pdf_text = lambda path, on_progress=None, engine=None: "noi dung PDF"
         try:
@@ -1322,7 +1322,7 @@ class TestPdfTextCommands(unittest.TestCase):
         self.assertEqual(result["length"], len("noi dung PDF"))
 
     def test_passes_the_chosen_engine_through(self):
-        import excel_automation.pdf_text_extractor as extractor
+        import excel_automation.pdf.pdf_text_extractor as extractor
         seen = {}
         original = extractor.extract_pdf_text
 
@@ -1339,7 +1339,7 @@ class TestPdfTextCommands(unittest.TestCase):
         self.assertEqual(seen["engine"], "pdfplumber")
 
     def test_reports_page_progress_while_reading(self):
-        import excel_automation.pdf_text_extractor as extractor
+        import excel_automation.pdf.pdf_text_extractor as extractor
         original = extractor.extract_pdf_text
 
         def spy(path, on_progress=None, engine=None):
@@ -1361,7 +1361,7 @@ class TestPdfTextCommands(unittest.TestCase):
         self.assertEqual(len(seen), 2)
 
     def test_a_broken_pdf_becomes_a_domain_error(self):
-        import excel_automation.pdf_text_extractor as extractor
+        import excel_automation.pdf.pdf_text_extractor as extractor
         original = extractor.extract_pdf_text
 
         def explode(path, on_progress=None, engine=None):

@@ -1,11 +1,11 @@
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
-from excel_automation.box_column_scanner import (
+from excel_automation.box.box_column_scanner import (
     scan_box_columns_with_status,
     scan_size_columns_with_status,
 )
-from excel_automation.utils import convert_column_letter_to_index
+from excel_automation.sheet_utils import convert_column_letter_to_index
 
 logger = logging.getLogger(__name__)
 

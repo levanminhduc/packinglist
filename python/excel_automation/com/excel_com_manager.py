@@ -5,9 +5,9 @@ import re
 import win32com.client
 from win32com.client import CDispatch
 
-from excel_automation.com_state import bulk_mode, force_interactive
-from excel_automation.size_filter_config import SizeFilterConfig
-from excel_automation.utils import (
+from excel_automation.com.com_state import bulk_mode, force_interactive
+from excel_automation.config.size_filter_config import SizeFilterConfig
+from excel_automation.sheet_utils import (
     get_size_sort_key,
     normalize_size_value,
     find_last_data_row,

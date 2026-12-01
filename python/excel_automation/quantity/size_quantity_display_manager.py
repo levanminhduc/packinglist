@@ -2,11 +2,11 @@ from typing import Dict, List, Optional, Tuple
 from win32com.client import CDispatch
 import logging
 
-from excel_automation.com_state import bulk_mode
-from excel_automation.size_filter_config import SizeFilterConfig
-from excel_automation.box_column_planner import plan_box_columns
-from excel_automation.carton_allocation_calculator import AllocationResult
-from excel_automation.utils import get_size_sort_key, normalize_size_value, find_last_data_row
+from excel_automation.com.com_state import bulk_mode
+from excel_automation.config.size_filter_config import SizeFilterConfig
+from excel_automation.quantity.box_column_planner import plan_box_columns
+from excel_automation.quantity.carton_allocation_calculator import AllocationResult
+from excel_automation.sheet_utils import get_size_sort_key, normalize_size_value, find_last_data_row
 
 logger = logging.getLogger(__name__)
 

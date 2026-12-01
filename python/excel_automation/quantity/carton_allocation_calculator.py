@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 import logging
 
-from excel_automation.utils import get_size_sort_key
+from excel_automation.sheet_utils import get_size_sort_key
 
 logger = logging.getLogger(__name__)
 

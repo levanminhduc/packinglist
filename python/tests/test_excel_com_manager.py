@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from excel_automation.excel_com_manager import ExcelCOMManager
+from excel_automation.com.excel_com_manager import ExcelCOMManager
 
 
 class TestNumberToColumnLetter(unittest.TestCase):

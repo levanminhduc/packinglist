@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from excel_automation.com_state import (
+from excel_automation.com.com_state import (
     XL_CALCULATION_AUTOMATIC,
     XL_CALCULATION_MANUAL,
     bulk_mode,

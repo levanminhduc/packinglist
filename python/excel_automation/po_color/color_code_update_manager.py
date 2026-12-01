@@ -1,7 +1,7 @@
 from typing import Tuple
 import logging
 
-from excel_automation.utils import find_last_data_row
+from excel_automation.sheet_utils import find_last_data_row
 
 logger = logging.getLogger(__name__)
 

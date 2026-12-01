@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from excel_automation import pdf_text_extractor as extractor
+from excel_automation.pdf import pdf_text_extractor as extractor
 
 
 def _sample_pdf(tmp_path):

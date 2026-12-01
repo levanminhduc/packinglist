@@ -37,7 +37,7 @@ def make_excel_app():
 
 
 def make_manager():
-    from excel_automation.size_quantity_display_manager import SizeQuantityDisplayManager
+    from excel_automation.quantity.size_quantity_display_manager import SizeQuantityDisplayManager
 
     return SizeQuantityDisplayManager(FakeSizeFilterConfig())
 
@@ -264,7 +264,7 @@ class TestWriteAllocatedQuantities(unittest.TestCase):
         return RecordingWorksheet(cells)
 
     def _write(self, worksheet):
-        from excel_automation.carton_allocation_calculator import CartonAllocationCalculator
+        from excel_automation.quantity.carton_allocation_calculator import CartonAllocationCalculator
 
         allocation = CartonAllocationCalculator(20).get_full_result(self.QUANTITIES)
         return make_manager().write_allocated_quantities_to_excel(

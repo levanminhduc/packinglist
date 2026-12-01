@@ -6,8 +6,8 @@ import logging
 import re
 import time
 
-from excel_automation.pdf_text_extractor import extract_pdf_text
-from excel_automation.path_helper import get_config_path
+from excel_automation.pdf.pdf_text_extractor import extract_pdf_text
+from excel_automation.config.path_helper import get_config_path
 
 logger = logging.getLogger(__name__)
 

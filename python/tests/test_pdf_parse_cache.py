@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from excel_automation import pdf_po_parser
-from excel_automation.pdf_po_parser import PDFPOData, PDFPOParser
+from excel_automation.pdf import pdf_po_parser
+from excel_automation.pdf.pdf_po_parser import PDFPOData, PDFPOParser
 
 SAMPLE_TEXT = """
 0012345 12340404567 ARTICLE DESC 40 10.5 1,234.00 USD

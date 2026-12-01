@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Tuple
 import logging
 
-from excel_automation.utils import normalize_size_value
+from excel_automation.sheet_utils import normalize_size_value
 
 logger = logging.getLogger(__name__)
 

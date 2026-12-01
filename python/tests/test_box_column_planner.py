@@ -4,8 +4,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from excel_automation.box_column_planner import count_box_columns, plan_box_columns
-from excel_automation.carton_allocation_calculator import CartonAllocationCalculator
+from excel_automation.quantity.box_column_planner import count_box_columns, plan_box_columns
+from excel_automation.quantity.carton_allocation_calculator import CartonAllocationCalculator
 
 
 def allocate(size_quantities, items_per_box=20):

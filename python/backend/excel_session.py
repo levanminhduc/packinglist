@@ -8,18 +8,18 @@ from backend.box_service import BoxExportSession
 from backend.pdf_service import FIRST_WRITE_STEP, PdfImportSession
 from backend.rpc_server import RpcError
 from backend.size_service import load_size_layout
-from excel_automation.box_column_planner import count_box_columns, plan_box_columns
-from excel_automation.box_list_export_config import BoxListExportConfig
-from excel_automation.box_list_export_manager import BoxListExportManager
-from excel_automation.carton_allocation_calculator import CartonAllocationCalculator
-from excel_automation.color_code_update_manager import ColorCodeUpdateManager
-from excel_automation.dialog_config_manager import DialogConfigManager
-from excel_automation.duplicate_size_detector import DuplicateSizeDetector
-from excel_automation.excel_com_manager import ExcelCOMManager
-from excel_automation.pdf_po_parser import PDFPOParser
-from excel_automation.po_update_manager import POUpdateManager
-from excel_automation.size_filter_config import SizeFilterConfig
-from excel_automation.size_quantity_display_manager import SizeQuantityDisplayManager
+from excel_automation.quantity.box_column_planner import count_box_columns, plan_box_columns
+from excel_automation.box.box_list_export_config import BoxListExportConfig
+from excel_automation.box.box_list_export_manager import BoxListExportManager
+from excel_automation.quantity.carton_allocation_calculator import CartonAllocationCalculator
+from excel_automation.po_color.color_code_update_manager import ColorCodeUpdateManager
+from excel_automation.config.dialog_config_manager import DialogConfigManager
+from excel_automation.sizes.duplicate_size_detector import DuplicateSizeDetector
+from excel_automation.com.excel_com_manager import ExcelCOMManager
+from excel_automation.pdf.pdf_po_parser import PDFPOParser
+from excel_automation.po_color.po_update_manager import POUpdateManager
+from excel_automation.config.size_filter_config import SizeFilterConfig
+from excel_automation.quantity.size_quantity_display_manager import SizeQuantityDisplayManager
 
 logger = logging.getLogger(__name__)
 
@@ -482,7 +482,7 @@ class ExcelSession:
         params: Dict[str, Any],
         progress: Optional[Callable[[int, int, str], None]] = None,
     ) -> Dict[str, Any]:
-        from excel_automation.pdf_text_extractor import extract_pdf_text
+        from excel_automation.pdf.pdf_text_extractor import extract_pdf_text
 
         def on_progress(current: int, total: int, label: str = "") -> None:
             if progress is not None:
@@ -497,7 +497,7 @@ class ExcelSession:
         return {"text": text, "length": len(text)}
 
     def check_ocr(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        from excel_automation.pdf_text_extractor import check_ocr_available
+        from excel_automation.pdf.pdf_text_extractor import check_ocr_available
 
         with self.domain_errors():
             return check_ocr_available()

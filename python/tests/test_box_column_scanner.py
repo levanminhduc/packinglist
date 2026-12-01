@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from excel_automation.box_column_scanner import (
+from excel_automation.box.box_column_scanner import (
     build_box_columns,
     SizeLayout,
     scan_box_columns,

@@ -3,7 +3,7 @@ from typing import Dict, Any
 import logging
 import copy
 
-from excel_automation.path_helper import get_config_path
+from excel_automation.config.path_helper import get_config_path
 
 logger = logging.getLogger(__name__)
 

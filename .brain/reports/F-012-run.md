@@ -16,8 +16,8 @@ Result: IN_PROGRESS
 | S1 | (test) Đưa baseline về xanh | tester (sonnet) | DONE | 3 | pytest 556 passed, 0 failed | fake cục bộ trong 3 file test lỗi thời; code sản phẩm đúng |
 | S2 | Xóa code cũ | implementer (sonnet) | DONE | 35 xóa, 7 sửa | pytest 519 passed (556 − 37 test của code đã xóa); dotnet 94 passed; 45 lệnh | |
 | S3 | Dời hai nửa csharp/ và python/ | orchestrator | DONE | ~95 dời, 13 sửa | pytest 519 passed; dotnet 94 passed (trước và sau build); build_csharp.ps1 exit 0 | .env.example ở lại gốc |
-| S4 | Chia excel_automation thành gói con | implementer (sonnet) | RUNNING | | | |
-| S5 | Tách tầng transport sidecar | implementer (sonnet) | PENDING | | | |
+| S4 | Chia excel_automation thành gói con | implementer (sonnet) | DONE | 17 dời, ~40 sửa import | pytest 519 passed; dotnet 94 passed; import mọi module ok | path_helper dùng parents[3] |
+| S5 | Tách tầng transport sidecar | implementer (sonnet) | RUNNING | | | |
 | S6 | Tách ExcelSession theo nhóm lệnh | implementer (sonnet) | PENDING | | | |
 | S7 | Một bản tiện ích cột + hằng số template | implementer (sonnet) | PENDING | | | |
 | S8 | Dọn tài liệu và dữ liệu khách | implementer (sonnet) | PENDING | | | |
@@ -49,6 +49,11 @@ Result: IN_PROGRESS
 - Sửa: BackendLocator.cs (dò python/backend/rpc_server.py, WorkingDirectory = <dir>/python), BackendLocatorTests, PythonSidecarTests, BackendContractTests, path_helper.py + rpc_server.py (parents[2]), excel_backend.spec (../data/template_configs), build_csharp.ps1 (PyInstaller chạy trong python/, --distpath/--workpath về gốc; publish csharp/…), test_backend_packaging, test_shared_config, test_live_excel_e2e, test_pdf_po_parser, .gitignore (ignore lại data/input|output|backup)
 - Check: pytest python/tests 519 passed; dotnet test 30 + 64 passed; `build_csharp.ps1` exit 0, exe mới 19:52; dotnet test chạy lại trên bản build mới (PackagedBackendTests, PublishedAppLaunchTests) passed; không sinh python/data hay python/logs
 - Notes: Amended — `.env.example` ở lại gốc. Bản đóng gói vẫn kèm data/template_configs trong _internal.
+
+### S4 — implementer (sonnet) — DONE
+- Dời: com/ (excel_com_manager, com_state) · sizes/ (duplicate_size_detector) · quantity/ (size_quantity_display_manager, carton_allocation_calculator, box_column_planner) · box/ (box_list_export_manager, box_list_export_config, box_column_scanner) · pdf/ (pdf_po_parser, pdf_text_extractor) · po_color/ (po_update_manager, color_code_update_manager) · config/ (size_filter_config, dialog_config_manager, path_helper, settings) · utils.py → sheet_utils.py; xóa gói python/config
+- Sửa import: 19 file test, 3 file backend, các module đã dời, excel_backend.spec (bỏ datas config, hiddenimports theo đường mới)
+- Check: pytest 519 passed; rg đường import cũ rỗng; import toàn bộ module ok; dotnet 30 + 64 passed; không sinh python/data, python/logs
 
 ## Verification
 <!-- ví dụ: | 1 | test ✅ lint ❌ (2) | FAIL | 3 |   — ghi "skipped: small fix" ở cột Verifier nếu bỏ qua theo chính sách -->

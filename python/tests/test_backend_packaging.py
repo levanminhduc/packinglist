@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import excel_automation.path_helper as path_helper
+import excel_automation.config.path_helper as path_helper
 
 PYTHON_ROOT = Path(__file__).parent.parent
 REPO_ROOT = PYTHON_ROOT.parent

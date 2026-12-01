@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from typing import List
 import logging
 
-from excel_automation.carton_allocation_calculator import AllocationResult
-from excel_automation.utils import get_size_sort_key
+from excel_automation.quantity.carton_allocation_calculator import AllocationResult
+from excel_automation.sheet_utils import get_size_sort_key
 
 logger = logging.getLogger(__name__)
 

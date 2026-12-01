@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from excel_automation.box_column_scanner import scan_box_columns, scan_size_columns
+from excel_automation.box.box_column_scanner import scan_box_columns, scan_size_columns
 from tests.fakes import FakeSizeFilterConfig, FakeWorksheet
 
 SIZES_COT_F = [
@@ -63,8 +63,8 @@ def dung_sheet_9013501() -> FakeWorksheet:
 
 
 def make_manager():
-    from excel_automation.box_list_export_config import BoxListExportConfig
-    from excel_automation.box_list_export_manager import BoxListExportManager
+    from excel_automation.box.box_list_export_config import BoxListExportConfig
+    from excel_automation.box.box_list_export_manager import BoxListExportManager
 
     return BoxListExportManager(
         BoxListExportConfig(),

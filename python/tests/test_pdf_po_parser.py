@@ -3,7 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import pytest
-from excel_automation.pdf_po_parser import PDFPOData, PDFPOParser
+from excel_automation.pdf.pdf_po_parser import PDFPOData, PDFPOParser
 
 
 class TestPDFPOData:

@@ -1,6 +1,6 @@
 import pytest
 
-from excel_automation.utils import find_size_insert_row
+from excel_automation.sheet_utils import find_size_insert_row
 
 
 class TestFindSizeInsertRow:

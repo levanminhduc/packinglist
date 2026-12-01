@@ -4,7 +4,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from backend.rpc_server import RpcError
-from excel_automation.carton_allocation_calculator import CartonAllocationCalculator
+from excel_automation.quantity.carton_allocation_calculator import CartonAllocationCalculator
 
 logger = logging.getLogger(__name__)
 

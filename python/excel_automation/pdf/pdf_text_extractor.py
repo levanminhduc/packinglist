@@ -12,7 +12,7 @@ import shutil
 from pathlib import Path
 from typing import Callable, Optional
 
-from config.settings import settings
+from excel_automation.config.settings import settings
 
 logger = logging.getLogger(__name__)
 

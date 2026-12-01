@@ -5,11 +5,11 @@ import win32clipboard
 import logging
 import math
 
-from excel_automation.box_column_scanner import build_box_columns
-from excel_automation.com_state import bulk_mode
-from excel_automation.box_list_export_config import BoxListExportConfig
-from excel_automation.size_filter_config import SizeFilterConfig
-from excel_automation.utils import (
+from excel_automation.box.box_column_scanner import build_box_columns
+from excel_automation.com.com_state import bulk_mode
+from excel_automation.box.box_list_export_config import BoxListExportConfig
+from excel_automation.config.size_filter_config import SizeFilterConfig
+from excel_automation.sheet_utils import (
     get_size_sort_key,
     normalize_size_value,
     find_last_data_row,

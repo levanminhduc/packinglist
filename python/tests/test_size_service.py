@@ -6,7 +6,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from backend.size_service import load_size_layout
-from excel_automation.box_column_scanner import SizeLayout
+from excel_automation.box.box_column_scanner import SizeLayout
 
 
 class StubScanner:

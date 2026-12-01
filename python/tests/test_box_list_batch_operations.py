@@ -51,11 +51,11 @@ def make_mock_worksheet(size_column_data, box_start_row_data, box_end_row_data, 
 class TestBatchReadBoxRanges(unittest.TestCase):
 
     def setUp(self):
-        from excel_automation.box_list_export_config import BoxListExportConfig
+        from excel_automation.box.box_list_export_config import BoxListExportConfig
         self.config = BoxListExportConfig()
 
     def test_returns_empty_for_unknown_size(self):
-        from excel_automation.box_list_export_manager import BoxListExportManager
+        from excel_automation.box.box_list_export_manager import BoxListExportManager
 
         size_col_data = ((38.0,), (40.0,), (42.0,))
         box_start_data = {'row': 15, 'values': ((1, 5, 10),)}
@@ -70,19 +70,19 @@ class TestBatchReadBoxRanges(unittest.TestCase):
         self.assertEqual(result.get("099", []), [])
 
     def test_box_range_dataclass_is_valid(self):
-        from excel_automation.box_list_export_manager import BoxRange
+        from excel_automation.box.box_list_export_manager import BoxRange
         br = BoxRange(sizes=["038"], box_start=1, box_end=5, column_number=7, total_pcs=10)
         self.assertTrue(br.is_valid())
         self.assertFalse(br.is_combined())
         self.assertEqual(br.get_box_numbers(), [1, 2, 3, 4, 5])
 
     def test_box_range_invalid_when_start_gt_end(self):
-        from excel_automation.box_list_export_manager import BoxRange
+        from excel_automation.box.box_list_export_manager import BoxRange
         br = BoxRange(sizes=["038"], box_start=10, box_end=5, column_number=7)
         self.assertFalse(br.is_valid())
 
     def test_box_range_combined(self):
-        from excel_automation.box_list_export_manager import BoxRange
+        from excel_automation.box.box_list_export_manager import BoxRange
         br = BoxRange(sizes=["038", "040"], box_start=1, box_end=3, column_number=7)
         self.assertTrue(br.is_combined())
         self.assertEqual(br.get_size_label("/"), "38/40")
@@ -91,8 +91,8 @@ class TestBatchReadBoxRanges(unittest.TestCase):
 class TestBatchWritePasteAndFormat(unittest.TestCase):
 
     def setUp(self):
-        from excel_automation.box_list_export_config import BoxListExportConfig
-        from excel_automation.box_list_export_manager import BoxListExportManager
+        from excel_automation.box.box_list_export_config import BoxListExportConfig
+        from excel_automation.box.box_list_export_manager import BoxListExportManager
         self.config = BoxListExportConfig()
         self.manager = BoxListExportManager(self.config)
 
@@ -129,7 +129,7 @@ class TestBatchWritePasteAndFormat(unittest.TestCase):
         return ws
 
     def test_paste_returns_true_on_success(self):
-        from excel_automation.box_list_export_manager import BoxRange
+        from excel_automation.box.box_list_export_manager import BoxRange
         new_sheet = self._make_mock_sheet()
         workbook = self._make_mock_workbook()
         source_ws = self._make_mock_source_worksheet()
@@ -154,7 +154,7 @@ class TestBatchWritePasteAndFormat(unittest.TestCase):
         self.assertTrue(result)
 
     def test_paste_uses_range_for_batch_write(self):
-        from excel_automation.box_list_export_manager import BoxRange
+        from excel_automation.box.box_list_export_manager import BoxRange
         new_sheet = self._make_mock_sheet()
         workbook = self._make_mock_workbook()
         source_ws = self._make_mock_source_worksheet()
@@ -170,7 +170,7 @@ class TestBatchWritePasteAndFormat(unittest.TestCase):
         new_sheet.Range.assert_called()
 
     def test_paste_sets_font_size_16_for_content(self):
-        from excel_automation.box_list_export_manager import BoxRange
+        from excel_automation.box.box_list_export_manager import BoxRange
         new_sheet = self._make_mock_sheet()
         workbook = self._make_mock_workbook()
         source_ws = self._make_mock_source_worksheet()
@@ -186,7 +186,7 @@ class TestBatchWritePasteAndFormat(unittest.TestCase):
         self.assertEqual(new_sheet.Range.return_value.Font.Size, 16)
 
     def test_paste_widens_column_for_font_size(self):
-        from excel_automation.box_list_export_manager import BoxRange
+        from excel_automation.box.box_list_export_manager import BoxRange
         new_sheet = self._make_mock_sheet()
         workbook = self._make_mock_workbook()
         source_ws = self._make_mock_source_worksheet()
@@ -221,13 +221,13 @@ class TestBatchWritePasteAndFormat(unittest.TestCase):
 class TestExportStepMethods(unittest.TestCase):
 
     def setUp(self):
-        from excel_automation.box_list_export_config import BoxListExportConfig
-        from excel_automation.box_list_export_manager import BoxListExportManager
+        from excel_automation.box.box_list_export_config import BoxListExportConfig
+        from excel_automation.box.box_list_export_manager import BoxListExportManager
         self.config = BoxListExportConfig()
         self.manager = BoxListExportManager(self.config)
 
     def test_generate_box_list_text_single_size(self):
-        from excel_automation.box_list_export_manager import BoxRange
+        from excel_automation.box.box_list_export_manager import BoxRange
         box_ranges = [
             BoxRange(sizes=["038"], box_start=1, box_end=3, column_number=7),
         ]
@@ -245,7 +245,7 @@ class TestExportStepMethods(unittest.TestCase):
             self.assertLessEqual(len(col), max_content)
 
     def test_build_export_result_success(self):
-        from excel_automation.box_list_export_manager import BoxRange, BoxListExportResult
+        from excel_automation.box.box_list_export_manager import BoxRange, BoxListExportResult
         box_ranges = [
             BoxRange(sizes=["038"], box_start=1, box_end=3, column_number=7),
         ]

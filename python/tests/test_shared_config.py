@@ -4,9 +4,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-import excel_automation.path_helper as path_helper
-from excel_automation.dialog_config_manager import DialogConfigManager
-from excel_automation.size_filter_config import SizeFilterConfig
+import excel_automation.config.path_helper as path_helper
+from excel_automation.config.dialog_config_manager import DialogConfigManager
+from excel_automation.config.size_filter_config import SizeFilterConfig
 
 PROJECT_ROOT = Path(__file__).parent.parent
 

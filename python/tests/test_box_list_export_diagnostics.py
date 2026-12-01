@@ -14,8 +14,8 @@ from tests.fakes import (
 
 
 def make_manager(size_filter_config):
-    from excel_automation.box_list_export_config import BoxListExportConfig
-    from excel_automation.box_list_export_manager import BoxListExportManager
+    from excel_automation.box.box_list_export_config import BoxListExportConfig
+    from excel_automation.box.box_list_export_manager import BoxListExportManager
 
     return BoxListExportManager(BoxListExportConfig(), size_filter_config)
 

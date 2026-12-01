@@ -1,8 +1,8 @@
 from typing import Dict, List, Optional
 import logging
 
-from excel_automation.com_state import bulk_mode
-from excel_automation.utils import normalize_size_value
+from excel_automation.com.com_state import bulk_mode
+from excel_automation.sheet_utils import normalize_size_value
 
 logger = logging.getLogger(__name__)
 

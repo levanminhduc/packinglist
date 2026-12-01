@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from excel_automation.dialog_config_manager import DialogConfigManager
+from excel_automation.config.dialog_config_manager import DialogConfigManager
 
 
 class TestLastDirPerKind(unittest.TestCase):
