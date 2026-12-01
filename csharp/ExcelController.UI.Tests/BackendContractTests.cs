@@ -13,7 +13,7 @@ public class BackendContractTests : IAsyncLifetime
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "backend", "rpc_server.py")))
+            if (File.Exists(Path.Combine(dir.FullName, "python", "backend", "rpc_server.py")))
             {
                 return dir.FullName;
             }

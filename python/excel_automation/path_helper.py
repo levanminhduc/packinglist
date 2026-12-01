@@ -19,7 +19,7 @@ def get_app_path() -> Path:
         _app_path = Path(os.path.dirname(sys.executable))
         logger.info(f"Running from exe, app path: {_app_path}")
     else:
-        _app_path = Path(__file__).parent.parent
+        _app_path = Path(__file__).parents[2]
         logger.info(f"Running from script, app path: {_app_path}")
 
     return _app_path
@@ -36,7 +36,7 @@ def get_user_data_path() -> Path:
         _user_data_path = Path(appdata) / 'ExcelRealtimeController'
         logger.info(f"User data path (exe): {_user_data_path}")
     else:
-        _user_data_path = Path(__file__).parent.parent
+        _user_data_path = Path(__file__).parents[2]
         logger.info(f"User data path (script): {_user_data_path}")
 
     _user_data_path.mkdir(parents=True, exist_ok=True)

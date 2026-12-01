@@ -237,7 +237,7 @@ DIRECT_METHODS = frozenset({"sidecar.ping", "sidecar.version"})
 def base_path() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
-    return Path(__file__).parent.parent
+    return Path(__file__).parents[2]
 
 
 def configure_logging() -> None:

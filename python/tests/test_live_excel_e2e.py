@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 PROJECT_ROOT = Path(__file__).parent.parent
-SOURCE_WORKBOOK = PROJECT_ROOT / "6012.xlsx"
+SOURCE_WORKBOOK = Path(__file__).parent / "fixtures" / "6012.xlsx"
 
 
 def excel_available() -> bool:

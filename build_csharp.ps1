@@ -17,8 +17,16 @@ if (-not $python) {
 
 if (-not $SkipBackend) {
     Write-Host "==> Dong goi backend Python" -ForegroundColor Cyan
-    & $python -m PyInstaller excel_backend.spec --clean --noconfirm
-    if ($LASTEXITCODE -ne 0) { throw "PyInstaller that bai" }
+    Push-Location (Join-Path $root "python")
+    try {
+        & $python -m PyInstaller excel_backend.spec --clean --noconfirm `
+            --distpath (Join-Path $root "dist") `
+            --workpath (Join-Path $root "build")
+        if ($LASTEXITCODE -ne 0) { throw "PyInstaller that bai" }
+    }
+    finally {
+        Pop-Location
+    }
 }
 
 if (-not (Test-Path "dist/excel_backend/excel_backend.exe")) {
@@ -30,7 +38,7 @@ $selfContained = if ($FrameworkDependent) { "false" } else { "true" }
 if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 
 Write-Host "==> Publish ung dung C# (self-contained=$selfContained)" -ForegroundColor Cyan
-dotnet publish ExcelController.UI/ExcelController.UI.csproj `
+dotnet publish csharp/ExcelController.UI/ExcelController.UI.csproj `
     -c $Configuration `
     -r win-x64 `
     --self-contained $selfContained `

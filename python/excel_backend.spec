@@ -15,7 +15,7 @@ a = Analysis(
     binaries=liteparse_binaries,
     datas=[
         ('config', 'config'),
-        ('data/template_configs', 'data/template_configs'),
+        ('../data/template_configs', 'data/template_configs'),
         ('excel_automation', 'excel_automation'),
         ('backend', 'backend'),
     ],

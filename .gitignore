@@ -47,6 +47,9 @@ htmlcov/
 *.log
 
 # Data files
+data/input/
+data/output/
+data/backup/
 
 # Logs
 logs/*

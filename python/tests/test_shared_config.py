@@ -82,8 +82,8 @@ class TestTkinterIsGone(unittest.TestCase):
             self.assertNotIn("from ui", text)
 
     def test_the_tkinter_controller_is_gone(self):
-        self.assertFalse((PROJECT_ROOT / "excel_realtime_controller.py").exists())
-        self.assertFalse((PROJECT_ROOT / "ui" / "excel_realtime_controller.py").exists())
+        self.assertFalse((PROJECT_ROOT.parent / "excel_realtime_controller.py").exists())
+        self.assertFalse((PROJECT_ROOT.parent / "ui" / "excel_realtime_controller.py").exists())
 
 
 if __name__ == "__main__":

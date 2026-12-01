@@ -7,8 +7,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import excel_automation.path_helper as path_helper
 
-PROJECT_ROOT = Path(__file__).parent.parent
-SPEC = PROJECT_ROOT / "excel_backend.spec"
+PYTHON_ROOT = Path(__file__).parent.parent
+REPO_ROOT = PYTHON_ROOT.parent
+SPEC = PYTHON_ROOT / "excel_backend.spec"
 
 
 class TestFrozenUserDataPath(unittest.TestCase):
@@ -36,7 +37,7 @@ class TestFrozenUserDataPath(unittest.TestCase):
     def test_a_script_run_keeps_using_the_project_folder(self):
         user_data = path_helper.get_user_data_path()
 
-        self.assertEqual(user_data, PROJECT_ROOT)
+        self.assertEqual(user_data, REPO_ROOT)
 
 
 class TestBackendSpec(unittest.TestCase):
@@ -93,7 +94,7 @@ class TestBackendPackageImports(unittest.TestCase):
 
     def test_no_backend_module_imports_tkinter_or_ui(self):
         offenders = []
-        for module in sorted((PROJECT_ROOT / "backend").glob("*.py")):
+        for module in sorted((PYTHON_ROOT / "backend").glob("*.py")):
             text = module.read_text(encoding="utf-8")
             for line in text.splitlines():
                 if re.match(r"\s*(import|from)\s+(tkinter|ui)\b", line):

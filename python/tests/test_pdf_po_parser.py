@@ -201,7 +201,7 @@ class TestQuantityMismatchDetection:
 class TestFullParse:
 
     def test_parse_test_pdf(self):
-        pdf_path = PDFPath(__file__).parent.parent / "Test.pdf"
+        pdf_path = PDFPath(__file__).parent / "fixtures" / "Test.pdf"
         if not pdf_path.exists():
             pytest.skip("Test.pdf không tồn tại")
 

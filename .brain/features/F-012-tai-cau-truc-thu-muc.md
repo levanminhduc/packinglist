@@ -99,7 +99,7 @@ Files sửa:
 Done when: `pytest tests/ -q` 0 fail; lệnh rg của AC2 đúng; `python -c "import backend.rpc_server"` chạy được với gói đã gỡ không cài cũng được (kiểm bằng `rg` import, không gỡ gói khỏi máy).
 
 ### S3 [opus] Dời hai nửa: `csharp/` và `python/`
-Files: `git mv` 4 project + `ExcelController.sln` → `csharp/`; `backend/`, `excel_automation/`, `config/`, `tests/`, `requirements.txt`, `excel_backend.spec`, `.env.example` → `python/`. `data/`, `logs/`, `docs/`, `build_csharp.ps1` ở lại gốc.
+Files: `git mv` 4 project + `ExcelController.sln` → `csharp/`; `backend/`, `excel_automation/`, `config/`, `tests/`, `requirements.txt`, `excel_backend.spec` → `python/` (Amended S3: `.env.example` ở lại gốc vì `.env` được đọc ở gốc repo). `data/`, `logs/`, `docs/`, `build_csharp.ps1` ở lại gốc.
 Do (vì sao orchestrator: contract đường dẫn xuyên C#, Python, PyInstaller và build script, sai một chỗ là app không bật được sidecar):
 - `ExcelController.Ipc/BackendLocator.cs` (45 dòng): thứ tự dò mỗi cấp = `<dir>/backend/excel_backend.exe` rồi `<dir>/python/backend/rpc_server.py`; khi trúng script trả `WorkingDirectory = <dir>/python`. Bỏ dò `<dir>/backend/rpc_server.py`.
 - `BackendLocatorTests.cs` (dòng 29-78 dùng `Touch("backend","rpc_server.py")`), `PythonSidecarTests.cs:14`, `BackendContractTests.cs:16`: dò `python/backend/rpc_server.py`.

@@ -27,7 +27,7 @@ public class BackendLocatorTests : IDisposable
     public void PrefersThePackagedExecutableWhenItIsPresent()
     {
         var exe = Touch("backend", "excel_backend.exe");
-        Touch("backend", "rpc_server.py");
+        Touch("python", "backend", "rpc_server.py");
 
         var launch = BackendLocator.Locate(_root);
 
@@ -38,7 +38,7 @@ public class BackendLocatorTests : IDisposable
     [Fact]
     public void FallsBackToRunningTheScriptWithPython()
     {
-        Touch("backend", "rpc_server.py");
+        Touch("python", "backend", "rpc_server.py");
 
         var launch = BackendLocator.Locate(_root, pythonPath: "C:/mini/python.exe");
 
@@ -48,13 +48,13 @@ public class BackendLocatorTests : IDisposable
     }
 
     [Fact]
-    public void RunsTheScriptFromTheProjectRootSoImportsResolve()
+    public void RunsTheScriptFromThePythonFolderSoImportsResolve()
     {
-        Touch("backend", "rpc_server.py");
+        Touch("python", "backend", "rpc_server.py");
 
         var launch = BackendLocator.Locate(_root, pythonPath: "python");
 
-        Assert.Equal(_root, launch.WorkingDirectory);
+        Assert.Equal(Path.Combine(_root, "python"), launch.WorkingDirectory);
     }
 
     [Fact]
@@ -65,19 +65,19 @@ public class BackendLocatorTests : IDisposable
         Assert.Equal("BACKEND_NOT_FOUND", error.Code);
         Assert.Contains("Không tìm thấy", error.Message);
         Assert.Contains(Path.Combine(_root, "backend", "excel_backend.exe"), error.Message);
-        Assert.Contains(Path.Combine(_root, "backend", "rpc_server.py"), error.Message);
+        Assert.Contains(Path.Combine(_root, "python", "backend", "rpc_server.py"), error.Message);
     }
 
     [Fact]
     public void LooksUpwardsFromTheBinFolderDuringDevelopment()
     {
-        Touch("backend", "rpc_server.py");
-        var binDir = Path.Combine(_root, "ExcelController.UI", "bin", "Debug", "net8.0-windows");
+        Touch("python", "backend", "rpc_server.py");
+        var binDir = Path.Combine(_root, "csharp", "ExcelController.UI", "bin", "Debug", "net8.0-windows");
         Directory.CreateDirectory(binDir);
 
         var launch = BackendLocator.Locate(binDir, pythonPath: "python");
 
-        Assert.Equal(_root, launch.WorkingDirectory);
+        Assert.Equal(Path.Combine(_root, "python"), launch.WorkingDirectory);
     }
 
     [Fact]

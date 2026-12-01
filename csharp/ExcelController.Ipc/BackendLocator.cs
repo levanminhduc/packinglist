@@ -8,6 +8,7 @@ public sealed record BackendLaunch(
 public static class BackendLocator
 {
     private const string BackendFolder = "backend";
+    private const string PythonFolder = "python";
     private const string PackagedExecutable = "excel_backend.exe";
     private const string ScriptFile = "rpc_server.py";
     private const string ModuleName = "backend";
@@ -25,14 +26,15 @@ public static class BackendLocator
                 return new BackendLaunch(packaged, Array.Empty<string>(), dir.FullName);
             }
 
-            var script = Path.Combine(dir.FullName, BackendFolder, ScriptFile);
+            var pythonRoot = Path.Combine(dir.FullName, PythonFolder);
+            var script = Path.Combine(pythonRoot, BackendFolder, ScriptFile);
             searched.Add(script);
             if (File.Exists(script))
             {
                 return new BackendLaunch(
                     pythonPath,
                     new[] { "-m", ModuleName },
-                    dir.FullName);
+                    pythonRoot);
             }
         }
 
