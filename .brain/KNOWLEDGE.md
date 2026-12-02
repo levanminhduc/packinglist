@@ -56,6 +56,7 @@
 
 ## Khác
 - [env] `python3` trong Git Bash trỏ tới stub WindowsApps và treo; luôn gọi `"$LOCALAPPDATA/miniconda3/python.exe"` — F-012 S1 · 2026-12-01
+- [env] `python -` với heredoc (kể cả interpreter miniconda) treo trong Git Bash và để lại shell nền: ghi script ra file trong scratchpad rồi chạy bằng đường dẫn; subagent phải được nhắc lại điều này trong prompt — F-014 S5, S7 · 2026-12-02
 - [edit] File trong working tree là CRLF (autocrlf=true); script Python chạy qua heredoc bash làm hỏng chuỗi escape (`\r\n`, `\b`) — sửa file chứa escape bằng Edit hoặc script ghi ra file, không bằng heredoc — F-012 S5, S9 · 2026-12-01
 - [settings] `import excel_automation.config.settings` không còn tự tạo `data/*` và `logs/`; `rpc_server` tự tạo `logs/` — python/backend/rpc_server.py:143 · F-012 S2 · 2026-12-01
 - [log] Tên logger đổi sau khi tách file: `backend.rpc_server` → `backend.com_worker`, `backend.excel_session` → `backend.session.*` (ảnh hưởng khi lọc log) — F-012 verifier · 2026-12-01
