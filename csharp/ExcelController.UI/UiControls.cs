@@ -3,14 +3,12 @@ namespace ExcelController.UI;
 public enum ButtonKind
 {
     Normal,
-    Primary,
     Dialog,
 }
 
 public static class UiControls
 {
     private const int MinButtonWidth = 100;
-    private const int MinPrimaryButtonWidth = 160;
 
     [ThreadStatic]
     private static ToolTip? _toolTips;
@@ -19,25 +17,16 @@ public static class UiControls
 
     public static Button Button(string text, string toolTip, ButtonKind kind = ButtonKind.Normal)
     {
-        var primary = kind == ButtonKind.Primary;
-        var height = primary ? UiTheme.PrimaryButtonHeight : UiTheme.ButtonHeight;
+        var height = UiTheme.ButtonHeight;
         var button = new Button
         {
             Text = text,
             AutoSize = true,
             Padding = new Padding(8, 0, 8, 0),
-            MinimumSize = new Size(primary ? MinPrimaryButtonWidth : MinButtonWidth, height),
+            MinimumSize = new Size(MinButtonWidth, height),
             MaximumSize = new Size(0, height),
             UseVisualStyleBackColor = true,
         };
-
-        if (primary)
-        {
-            button.FlatStyle = FlatStyle.Flat;
-            button.BackColor = UiTheme.PrimaryBack;
-            button.FlatAppearance.BorderColor = UiTheme.PrimaryBorder;
-            button.Font = new Font(button.Font, FontStyle.Bold);
-        }
 
         ToolTips.SetToolTip(button, toolTip);
         return button;

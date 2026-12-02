@@ -9,16 +9,18 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
     private const int AutoSaveRetryMs = 1000;
     private const int SummaryDelayMs = 300;
     private static readonly TimeSpan FlushWait = TimeSpan.FromSeconds(15);
-    private const int Columns = 5;
+    private const int CellLogicalWidth = 140;
     private const int CellHeight = 32;
 
+    private readonly Panel _gridHost = new() { Dock = DockStyle.Fill, AutoScroll = true };
     private readonly TableLayoutPanel _grid = new()
     {
-        Dock = DockStyle.Fill,
-        AutoScroll = true,
-        ColumnCount = Columns,
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        ColumnCount = 1,
         GrowStyle = TableLayoutPanelGrowStyle.AddRows,
     };
+    private readonly List<Control> _cells = new();
     private readonly Dictionary<string, CheckBox> _checkBoxes = new();
     private readonly Dictionary<string, TextBox> _entries = new();
 
@@ -61,12 +63,10 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         bar.Controls.Add(_countLabel);
         bar.Controls.Add(_saveLabel);
 
-        for (var i = 0; i < Columns; i++)
-        {
-            _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / Columns));
-        }
+        _gridHost.SizeChanged += (_, _) => ReflowGrid();
 
-        Controls.Add(_grid);
+        _gridHost.Controls.Add(_grid);
+        Controls.Add(_gridHost);
         Controls.Add(_layoutWarning);
         Controls.Add(bar);
 
@@ -178,12 +178,15 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         {
             foreach (Control child in _grid.Controls) child.Dispose();
             _grid.Controls.Clear();
+            _cells.Clear();
             _checkBoxes.Clear();
             _entries.Clear();
             _grid.RowStyles.Clear();
+            _grid.ColumnStyles.Clear();
 
             if (sizes.Count == 0)
             {
+                _grid.ColumnCount = 1;
                 _grid.RowCount = 1;
                 _grid.Controls.Add(new Label
                 {
@@ -195,8 +198,6 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
                 return;
             }
 
-            _grid.RowCount = (sizes.Count + Columns - 1) / Columns;
-
             for (var index = 0; index < sizes.Count; index++)
             {
                 var size = sizes[index];
@@ -204,18 +205,66 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
                     size,
                     checkedSizes.Contains(size),
                     typed.TryGetValue(size, out var previous) ? previous : "");
-                _grid.Controls.Add(cell, index % Columns, index / Columns);
+                _cells.Add(cell);
+                _grid.Controls.Add(cell);
             }
 
-            for (var row = 0; row < _grid.RowCount; row++)
-            {
-                _grid.RowStyles.Add(new RowStyle(SizeType.Absolute, CellHeight + 4));
-            }
+            PlaceCells(GridColumnCount());
         }
         finally
         {
             _grid.ResumeLayout();
             _suppressChangeEvents = false;
+        }
+    }
+
+    private int GridColumnCount()
+    {
+        var cellWidth = LogicalToDeviceUnits(CellLogicalWidth);
+        var scrollBar = _gridHost.VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth;
+        var usable = _gridHost.ClientSize.Width - scrollBar;
+        return Math.Max(1, Math.Min(_cells.Count, usable / cellWidth));
+    }
+
+    private void ReflowGrid()
+    {
+        if (_cells.Count == 0) return;
+
+        var columns = GridColumnCount();
+        if (columns == _grid.ColumnCount) return;
+
+        _grid.SuspendLayout();
+        try
+        {
+            PlaceCells(columns);
+        }
+        finally
+        {
+            _grid.ResumeLayout();
+        }
+    }
+
+    private void PlaceCells(int columns)
+    {
+        var cellWidth = LogicalToDeviceUnits(CellLogicalWidth);
+        var rows = (_cells.Count + columns - 1) / columns;
+
+        _grid.ColumnStyles.Clear();
+        _grid.RowStyles.Clear();
+        _grid.ColumnCount = columns;
+        _grid.RowCount = rows;
+        for (var column = 0; column < columns; column++)
+        {
+            _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, cellWidth));
+        }
+        for (var row = 0; row < rows; row++)
+        {
+            _grid.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(CellHeight + 4)));
+        }
+
+        for (var index = 0; index < _cells.Count; index++)
+        {
+            _grid.SetCellPosition(_cells[index], new TableLayoutPanelCellPosition(index % columns, index / columns));
         }
     }
 
@@ -226,15 +275,15 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
             Text = size,
             Checked = isChecked,
             AutoSize = false,
-            Width = 74,
-            Height = 26,
-            Margin = new Padding(0, 2, 4, 0),
+            Width = LogicalToDeviceUnits(62),
+            Height = LogicalToDeviceUnits(26),
+            Margin = new Padding(0, 2, 2, 0),
         };
         check.CheckedChanged += (_, _) => OnInputChanged();
 
         var entry = new TextBox
         {
-            Width = 56,
+            Width = LogicalToDeviceUnits(52),
             Margin = new Padding(0, 2, 0, 0),
             Text = quantity,
         };
@@ -244,7 +293,7 @@ public sealed class SizeListSection : SectionBase, ISizeSelection
         {
             AutoSize = false,
             Dock = DockStyle.Fill,
-            Height = CellHeight,
+            Height = LogicalToDeviceUnits(CellHeight),
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
             Margin = new Padding(2),

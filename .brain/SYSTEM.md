@@ -4,15 +4,15 @@
      Giữ dạng bảng, mỗi mục một dòng. Lý do nằm ở DECISIONS.md, mẹo nằm ở KNOWLEDGE.md. -->
 
 Status: READY
-Last updated: 2026-12-02 by /go F-014
-Synced at commit: da5e7ba
+Last updated: 2026-12-02 by /go F-016
+Synced at commit: 617645b
 
 Ghi chú: sau F-012 repo chia hai nửa `csharp/` và `python/`; `data/`, `logs/`, `build_csharp.ps1` ở gốc. Dấu `?` = chưa đọc kỹ.
 
 ## Modules
 | Module | Path | Trách nhiệm (1 dòng) | Owner |
 |---|---|---|---|
-| ui-csharp | csharp/ExcelController.UI/ | App WinForms chính: MainForm, Sections/ (mỗi vùng màn hình một file), Dialogs/, AppState, BusyGate, UiSettings | F-001..F-009 |
+| ui-csharp | csharp/ExcelController.UI/ | App WinForms chính: MainForm (5 khung AutoSize + SplitContainer size/thùng kéo được), Sections/ (mỗi vùng màn hình một file), Dialogs/, AppState, BusyGate, UiSettings | F-001..F-009, F-013, F-016 |
 | ipc-csharp | csharp/ExcelController.Ipc/ | Transport JSON-RPC: MessageFraming, RpcClient, PythonSidecar (spawn process), BackendLocator (dev: `<gốc>/python`, `-m backend`) | F-010 |
 | rpc-server | python/backend/rpc_server.py | Framing Content-Length (chịu được frame hỏng), vòng serve tách hàm nhỏ, ghi stdout có khóa (`make_sender`), main, logging xoay vòng 2 MB × 3 | F-010, F-014 |
 | rpc-errors | python/backend/errors.py | RpcError, SIDECAR_VERSION | F-010 |
@@ -69,7 +69,7 @@ Không có DB. Dữ liệu dùng chung là file config JSON và bố cục templ
 | data/template_configs/size_filter_config.json | column, start_row, end_row, sheet_name | SizeFilterConfig | config.set | com-manager, quantity-writer, box-export, excel-session |
 | data/template_configs/box_list_export_config.json | box_start_row, box_end_row, carton_count_row, po/color cell, max_rows_per_column, font | BoxListExportConfig | (tay) | box-export |
 | data/template_configs/dialog_config.json | last_dirs | DialogConfigManager | config.save_last_dir | FilePickerMemory qua RPC |
-| UiSettings (C#) | Width, Height, Left, Top, Maximized (file `ui_settings.json`) | csharp/ExcelController.UI/UiSettings.cs | MainForm | MainForm |
+| UiSettings (C#) | Width, Height, Left, Top, Maximized, BoxInfoHeight (px logic 96 DPI, mặc định 170; `ClampBoxInfoHeight`) (file `ui_settings.json`) | csharp/ExcelController.UI/UiSettings.cs | MainForm | MainForm |
 | Template packing list (sheet Excel) | dòng 14–18 header; 15/16 From/To Ctn; G18 công thức `/N` = pcs mỗi thùng; dữ liệu từ dòng 19; A = PO, E = màu, F = size (theo config), cột size + 1… = cột thùng; cột "Tot QTY" chặn cuối (tìm theo nhãn, không đoán); dòng "TOT QTY" ngay dưới size cuối | template_layout.py | com-manager, quantity-writer, po-color | mọi module COM |
 
 ### Events / queues / jobs
@@ -92,7 +92,7 @@ Không có DB. Dữ liệu dùng chung là file config JSON và bố cục templ
 | BackendConnection (`LongRunningMethods`, `ForClient` cho test, `ShutdownAsync` trả lỗi lưu) | csharp/ExcelController.UI/BackendConnection.cs | ui-csharp | MainForm, Sections, Dialogs |
 | UiError (hiện qua UiMessage) | csharp/ExcelController.UI/UiError.cs | ui-csharp | Sections, Dialogs |
 | UiTheme (màu, cỡ nút, padding, MonoFont) | csharp/ExcelController.UI/UiTheme.cs | ui-csharp (F-013) | mọi Section, Dialog |
-| UiControls (Button/Caption/ValueLabel/Row/ToolTips, enum ButtonKind) — nơi duy nhất `new Button` | csharp/ExcelController.UI/UiControls.cs | ui-csharp (F-013) | mọi Section, Dialog |
+| UiControls (Button/Caption/ValueLabel/Row/ToolTips, enum ButtonKind = Normal, Dialog; không còn kiểu nút chính) — nơi duy nhất `new Button` | csharp/ExcelController.UI/UiControls.cs | ui-csharp (F-013) | mọi Section, Dialog |
 | UiMessage (Info/Warn/Error/Confirm/AskSaveOnExit) — nơi duy nhất gọi MessageBox / TaskDialog | csharp/ExcelController.UI/UiMessage.cs | ui-csharp (F-013) | Sections, Dialogs, MainForm |
 | DialogBase (Body, ButtonBar, AddField, SetButtons; form AutoSize, AutoScaleMode.Dpi) | csharp/ExcelController.UI/Dialogs/DialogBase.cs | ui-csharp (F-013) | SheetRenameDialog, SizeFilterConfigDialog, StepProgressDialog |
 | FilePickerMemory, StepProgressDialog (+ShowResult) | csharp/ExcelController.UI/Dialogs/ | ui-csharp | FileSection, ActionsSection |

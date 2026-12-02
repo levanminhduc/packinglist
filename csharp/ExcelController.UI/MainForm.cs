@@ -7,7 +7,8 @@ namespace ExcelController.UI;
 public sealed class MainForm : Form
 {
     private const int PollIntervalMs = 3000;
-    private const int BoxInfoRowHeight = 170;
+    private const int SizeListMinHeight = 142;
+    private const int BoxInfoMinHeight = 131;
 
     private readonly AppState _state = new();
     private readonly BusyGate _gate = new();
@@ -18,8 +19,15 @@ public sealed class MainForm : Form
     {
         Dock = DockStyle.Fill,
         ColumnCount = 1,
-        RowCount = 7,
+        RowCount = 6,
         Padding = new Padding(10, 10, 10, 4),
+    };
+    private readonly SplitContainer _split = new()
+    {
+        Dock = DockStyle.Fill,
+        Orientation = Orientation.Horizontal,
+        FixedPanel = FixedPanel.Panel2,
+        Margin = new Padding(0, 0, 0, 8),
     };
     private readonly StatusStrip _statusStrip = new();
     private readonly ToolStripStatusLabel _statusLabel = new()
@@ -40,13 +48,17 @@ public sealed class MainForm : Form
     private BoxInfoSection _boxSection = null!;
 
     private bool _shuttingDown;
+    private bool _splitRestored;
+    private bool _splitAdjusting;
+    private bool _userMovingSplitter;
+    private int _boxHeight;
 
     public MainForm()
     {
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96, 96);
         Text = "Excel Realtime Controller";
-        MinimumSize = new Size(760, 640);
+        MinimumSize = new Size(760, 727);
         RestoreGeometry();
 
         _statusStrip.Items.Add(_statusLabel);
@@ -87,15 +99,64 @@ public sealed class MainForm : Form
 
         for (var i = 0; i < 5; i++) _body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _body.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(BoxInfoRowHeight)));
 
         AddRow(_fileSection, 0);
         AddRow(_sheetSection, 1);
         AddRow(_configSection, 2);
         AddRow(_infoSection, 3);
         AddRow(_actionsSection, 4);
-        AddRow(_sizeSection, 5);
-        AddRow(_boxSection, 6);
+        _body.Controls.Add(_split, 0, 5);
+        AddPanelSection(_split.Panel1, _sizeSection);
+        AddPanelSection(_split.Panel2, _boxSection);
+
+        _split.SizeChanged += (_, _) => ApplySplitLimits();
+        _split.SplitterMoving += (_, _) => _userMovingSplitter = !_splitAdjusting;
+        _split.SplitterMoved += (_, _) => RememberBoxHeight();
+    }
+
+    private void AddPanelSection(Control panel, Control section)
+    {
+        panel.Controls.Add(section);
+        if (section is ISection page) _sections.Add(page);
+    }
+
+    private int SplitPanel1Min => LogicalToDeviceUnits(SizeListMinHeight);
+
+    private int SplitPanel2Min => LogicalToDeviceUnits(BoxInfoMinHeight);
+
+    private void ApplySplitLimits()
+    {
+        var panel1Min = SplitPanel1Min;
+        var panel2Min = SplitPanel2Min;
+        if (_split.Height < panel1Min + panel2Min + _split.SplitterWidth) return;
+
+        _splitAdjusting = true;
+        try
+        {
+            _split.Panel1MinSize = panel1Min;
+            _split.Panel2MinSize = panel2Min;
+            if (!_splitRestored)
+            {
+                _boxHeight = LogicalToDeviceUnits(_settings.BoxInfoHeight);
+                _splitRestored = true;
+            }
+
+            var boxHeight = UiSettings.ClampBoxInfoHeight(
+                _boxHeight, _split.Height, panel1Min, panel2Min, _split.SplitterWidth);
+            var distance = _split.Height - boxHeight - _split.SplitterWidth;
+            if (_split.SplitterDistance != distance) _split.SplitterDistance = distance;
+        }
+        finally
+        {
+            _splitAdjusting = false;
+        }
+    }
+
+    private void RememberBoxHeight()
+    {
+        if (!_userMovingSplitter || _splitAdjusting || !_splitRestored) return;
+        _userMovingSplitter = false;
+        _boxHeight = _split.Panel2.Height;
     }
 
     private void AddRow(Control section, int row)
@@ -248,6 +309,10 @@ public sealed class MainForm : Form
         _settings.Height = bounds.Height;
         _settings.Left = bounds.Left;
         _settings.Top = bounds.Top;
+        if (_splitRestored)
+        {
+            _settings.BoxInfoHeight = (int)Math.Round(_boxHeight * 96.0 / DeviceDpi);
+        }
         _settings.Save();
     }
 

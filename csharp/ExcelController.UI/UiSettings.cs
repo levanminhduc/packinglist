@@ -9,6 +9,18 @@ public sealed class UiSettings
     public int Left { get; set; } = -1;
     public int Top { get; set; } = -1;
     public bool Maximized { get; set; }
+    public int BoxInfoHeight { get; set; } = DefaultBoxInfoHeight;
+
+    private const int DefaultBoxInfoHeight = 170;
+
+    public static int ClampBoxInfoHeight(
+        int requested, int available, int panel1Min, int panel2Min, int splitterWidth)
+    {
+        var wanted = requested <= 0 ? DefaultBoxInfoHeight : requested;
+        var upper = available - panel1Min - splitterWidth;
+        if (upper < panel2Min) return panel2Min;
+        return Math.Clamp(wanted, panel2Min, upper);
+    }
 
     private static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

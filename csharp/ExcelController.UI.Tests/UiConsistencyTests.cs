@@ -105,29 +105,72 @@ public class UiConsistencyTests
     }
 
     [Fact]
-    public void OrdinaryButtonsShareOneHeightAndPrimaryButtonsShareAnother()
+    public void EveryButtonOnTheMainFormHasOneHeightOneFlatStyleAndNoBoldFont()
+    {
+        WithLaidOutForm(form =>
+        {
+            var buttons = Descendants(form).OfType<Button>().ToList();
+            Assert.NotEmpty(buttons);
+
+            var heights = buttons.Select(button => button.Height).Distinct().ToList();
+            Assert.True(heights.Count == 1,
+                "cac nut khong cung chieu cao: " + string.Join(",", heights));
+
+            var styles = buttons.Select(button => button.FlatStyle).Distinct().ToList();
+            Assert.True(styles.Count == 1,
+                "cac nut khong cung FlatStyle: " + string.Join(",", styles));
+
+            var flat = buttons.Where(button => !button.UseVisualStyleBackColor)
+                .Select(button => $"'{button.Text}'")
+                .ToList();
+            Assert.True(flat.Count == 0,
+                "nut khong dung UseVisualStyleBackColor: " + string.Join(", ", flat));
+
+            var bold = buttons.Where(button => button.Font.Bold)
+                .Select(button => $"'{button.Text}'")
+                .ToList();
+            Assert.True(bold.Count == 0, "nut chu dam: " + string.Join(", ", bold));
+        });
+    }
+
+    [Fact]
+    public void ThePdfAndExportButtonsLiveInTheActionsSectionWithTheirMnemonics()
     {
         WithLaidOutForm(form =>
         {
             var actions = Single<ActionsSection>(form);
-            var primary = Descendants(actions).OfType<Button>().ToList();
-            var ordinary = Descendants(form)
-                .OfType<Button>()
-                .Where(button => !primary.Contains(button))
-                .ToList();
+            var buttons = Descendants(actions).OfType<Button>().ToList();
 
-            Assert.Equal(2, primary.Count);
-            Assert.NotEmpty(ordinary);
+            var pdf = Assert.Single(buttons, button => button.Text.Replace("&", "") == "Nhập PO từ PDF");
+            var export = Assert.Single(buttons, button => button.Text.Replace("&", "") == "Xuất danh sách thùng");
 
-            var primaryHeights = primary.Select(button => button.Height).Distinct().ToList();
-            var ordinaryHeights = ordinary.Select(button => button.Height).Distinct().ToList();
-
-            Assert.True(primaryHeights.Count == 1,
-                "nut chinh khong cung chieu cao: " + string.Join(",", primaryHeights));
-            Assert.True(ordinaryHeights.Count == 1,
-                "nut thuong khong cung chieu cao: " + string.Join(",", ordinaryHeights));
-            Assert.NotEqual(primaryHeights[0], ordinaryHeights[0]);
+            Assert.Equal('P', char.ToUpperInvariant(MnemonicOf(pdf.Text)));
+            Assert.Equal('X', char.ToUpperInvariant(MnemonicOf(export.Text)));
         });
+    }
+
+    [Fact]
+    public void ButtonKindHasNoPrimaryValueAnyMore()
+    {
+        var kind = UiAssembly.GetType("ExcelController.UI.ButtonKind");
+        Assert.True(kind is not null, "khong tim thay kieu ExcelController.UI.ButtonKind");
+
+        Assert.DoesNotContain("Primary", Enum.GetNames(kind!));
+    }
+
+    [Theory]
+    [InlineData("PrimaryButtonHeight")]
+    [InlineData("PrimaryBack")]
+    [InlineData("PrimaryBorder")]
+    public void UiThemeNoLongerHasThePrimaryButtonMembers(string name)
+    {
+        var theme = UiAssembly.GetType("ExcelController.UI.UiTheme");
+        Assert.True(theme is not null, "khong tim thay kieu ExcelController.UI.UiTheme");
+
+        var members = theme!.GetMember(
+            name,
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance);
+        Assert.True(members.Length == 0, $"UiTheme van con thanh vien {name}");
     }
 
     [Fact]

@@ -12,13 +12,7 @@ public static class UiTheme
 
     public static Color Info { get; } = Color.FromArgb(21, 101, 192);
 
-    public static Color PrimaryBack { get; } = Color.FromArgb(200, 230, 201);
-
-    public static Color PrimaryBorder { get; } = Color.FromArgb(189, 189, 189);
-
     public const int ButtonHeight = 30;
-
-    public const int PrimaryButtonHeight = 40;
 
     public const int RowGap = 8;
 

@@ -1,3 +1,4 @@
+using System.Reflection;
 using ExcelController.UI.Sections;
 using Xunit;
 
@@ -90,12 +91,195 @@ public class MainFormLayoutTests
             {
                 var above = order[i - 1];
                 var below = order[i];
+                var belowTop = ScreenTop(below);
+                var aboveBottom = ScreenTop(above) + above.Height;
                 Assert.True(
-                    below.Top >= above.Bottom,
-                    $"{below.GetType().Name} bat dau o y={below.Top} nhung "
-                    + $"{above.GetType().Name} ket thuc o y={above.Bottom}");
+                    belowTop >= aboveBottom,
+                    $"{below.GetType().Name} bat dau o y={belowTop} nhung "
+                    + $"{above.GetType().Name} ket thuc o y={aboveBottom}");
             }
         });
+    }
+
+    private static int ScreenTop(Control control)
+    {
+        var top = 0;
+        for (var current = control; current is not null and not Form; current = current.Parent)
+        {
+            top += current.Top;
+        }
+        return top;
+    }
+
+    private static SplitContainer FindSplit(MainForm form)
+    {
+        var splits = Descendants(form).OfType<SplitContainer>().ToList();
+        Assert.True(splits.Count == 1, $"MainForm co {splits.Count} SplitContainer, can dung 1");
+        return splits[0];
+    }
+
+    private static AppState StateOf(MainForm form)
+    {
+        var field = typeof(MainForm).GetField("_state", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.True(field is not null, "MainForm khong con truong _state");
+        return (AppState)field!.GetValue(form)!;
+    }
+
+    private static readonly string[] TwelveSizes =
+        { "038", "040", "042", "044", "046", "048", "050", "052", "054", "056", "058", "060" };
+
+    [Fact]
+    public void TheSizeListAndTheBoxInfoShareOneHorizontalSplitContainerWithTheSizeListOnTop()
+    {
+        WithLaidOutForm(form =>
+        {
+            var split = FindSplit(form);
+
+            Assert.Equal(Orientation.Horizontal, split.Orientation);
+            Assert.Single(Descendants(split.Panel1).OfType<SizeListSection>());
+            Assert.Single(Descendants(split.Panel2).OfType<BoxInfoSection>());
+            Assert.Empty(Descendants(split.Panel1).OfType<BoxInfoSection>());
+            Assert.Empty(Descendants(split.Panel2).OfType<SizeListSection>());
+            Assert.Equal(FixedPanel.Panel2, split.FixedPanel);
+        });
+    }
+
+    [Fact]
+    public void TheBoxInfoKeepsItsHeightWhenTheWindowGetsTaller()
+    {
+        OnStaThread(() =>
+        {
+            using var form = new MainForm();
+            form.Size = new Size(1200, 900);
+            form.CreateControl();
+            form.PerformLayout();
+            Application.DoEvents();
+
+            var split = FindSplit(form);
+            var boxBefore = split.Panel2.Height;
+            var sizesBefore = split.Panel1.Height;
+
+            form.Height = 1000;
+            form.PerformLayout();
+            Application.DoEvents();
+
+            Assert.Equal(boxBefore, split.Panel2.Height);
+            Assert.True(
+                split.Panel1.Height >= sizesBefore + 90,
+                $"khung size chi cao tu {sizesBefore} len {split.Panel1.Height} khi cua so cao them 100px");
+
+            form.Height = 800;
+            form.PerformLayout();
+            Application.DoEvents();
+
+            Assert.Equal(boxBefore, split.Panel2.Height);
+        });
+    }
+
+    [Fact]
+    public void TheMinimumHeightFitsA1366By768ScreenMinusTheTaskbar()
+    {
+        OnStaThread(() =>
+        {
+            using var form = new MainForm();
+            Assert.True(form.MinimumSize.Height <= 728, $"MinimumSize.Height = {form.MinimumSize.Height}");
+        });
+    }
+
+    private static void AtMinimumSizeWithTwelveSizes(Action<MainForm> assert) => OnStaThread(() =>
+    {
+        using var form = new MainForm();
+        form.Size = form.MinimumSize;
+        form.CreateControl();
+        form.PerformLayout();
+
+        StateOf(form).SetSizes(TwelveSizes);
+        Application.DoEvents();
+        form.PerformLayout();
+        Application.DoEvents();
+
+        assert(form);
+    });
+
+    [Fact]
+    public void AtTheMinimumSizeTheSizeGridShowsAtLeastTwoFullRowsOfCells()
+    {
+        AtMinimumSizeWithTwelveSizes(form =>
+        {
+            var section = Single<SizeListSection>(form);
+            var grid = Descendants(section).OfType<TableLayoutPanel>().Single();
+            var cells = grid.Controls.Cast<Control>()
+                .Where(cell => grid.GetPositionFromControl(cell).Row < 2)
+                .ToList();
+
+            Assert.True(
+                cells.Select(cell => grid.GetPositionFromControl(cell).Row).Distinct().Count() == 2,
+                $"luoi chi co {grid.RowCount} hang");
+
+            var hidden = cells
+                .Where(cell => !IsFullyVisible(cell, section))
+                .Select(cell => $"{cell.Bounds} trong {grid.Parent!.ClientRectangle}")
+                .ToList();
+            Assert.True(
+                hidden.Count == 0,
+                "o o 2 hang dau khong nam tron trong vung hien thi cua luoi: " + string.Join("; ", hidden));
+        });
+    }
+
+    [Fact]
+    public void AtTheMinimumSizeTheBoxInfoInputIsAtLeast48LogicalPixelsTall()
+    {
+        AtMinimumSizeWithTwelveSizes(form =>
+        {
+            var inputs = Descendants(Single<BoxInfoSection>(form)).OfType<TextBox>().ToList();
+            Assert.NotEmpty(inputs);
+
+            var needed = form.LogicalToDeviceUnits(48);
+            foreach (var input in inputs)
+            {
+                Assert.True(
+                    input.Height >= needed,
+                    $"o nhap cao {input.Height}px, can it nhat {needed}px");
+            }
+        });
+    }
+
+    [Fact]
+    public void DraggingTheSplitterToEitherEdgeNeverShrinksAPanelBelowItsMinimum()
+    {
+        AtMinimumSizeWithTwelveSizes(form =>
+        {
+            var split = FindSplit(form);
+            Assert.True(split.Panel1MinSize > 0, "Panel1MinSize chua dat");
+            Assert.True(split.Panel2MinSize > 0, "Panel2MinSize chua dat");
+
+            TrySetSplitterDistance(split, 0);
+            form.PerformLayout();
+            Application.DoEvents();
+            Assert.True(split.Panel1.Height >= split.Panel1MinSize,
+                $"keo len sat: khung size cao {split.Panel1.Height} < {split.Panel1MinSize}");
+            Assert.True(split.Panel2.Height >= split.Panel2MinSize,
+                $"keo len sat: khung thung cao {split.Panel2.Height} < {split.Panel2MinSize}");
+
+            TrySetSplitterDistance(split, split.Height);
+            form.PerformLayout();
+            Application.DoEvents();
+            Assert.True(split.Panel1.Height >= split.Panel1MinSize,
+                $"keo xuong sat: khung size cao {split.Panel1.Height} < {split.Panel1MinSize}");
+            Assert.True(split.Panel2.Height >= split.Panel2MinSize,
+                $"keo xuong sat: khung thung cao {split.Panel2.Height} < {split.Panel2MinSize}");
+        });
+    }
+
+    private static void TrySetSplitterDistance(SplitContainer split, int distance)
+    {
+        try
+        {
+            split.SplitterDistance = distance;
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+        {
+        }
     }
 
     [Fact]

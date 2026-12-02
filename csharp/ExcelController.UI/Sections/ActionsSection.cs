@@ -33,9 +33,9 @@ public sealed class ActionsSection : SectionBase
     private const int FirstWriteStep = 3;
 
     private readonly Button _importButton = UiControls.Button(
-        "Nhập &PO từ PDF", "Đọc PO từ file PDF và ghi vào Excel (Alt+P)", ButtonKind.Primary);
+        "Nhập &PO từ PDF", "Đọc PO từ file PDF và ghi vào Excel (Alt+P)");
     private readonly Button _exportButton = UiControls.Button(
-        "&Xuất danh sách thùng", "Xuất danh sách thùng ra sheet mới (Alt+X)", ButtonKind.Primary);
+        "&Xuất danh sách thùng", "Xuất danh sách thùng ra sheet mới (Alt+X)");
 
     public ActionsSection(SectionContext context) : base(context, "Thao tác")
     {

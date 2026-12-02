@@ -87,3 +87,13 @@ Why: 21 lệnh chết kéo theo ~40% `quantity_service` và cả nhánh đọc s
 Rejected: giữ và đánh dấu deprecated.
 
 Các spec thiết kế cũ khác nằm ở `docs/superpowers/specs/` (13 file, 2026-03-28 → 2026-07-28); chưa được đọc để rút quyết định.
+
+### D-016 Màn hình chính chỉ có một kiểu nút
+Date: 2026-12-02 · Status: Active · Scope: ui-csharp (UiControls, UiTheme, ActionsSection) · From: F-016 (người dùng quyết)
+Why: người dùng muốn "Nhập PO từ PDF" / "Xuất danh sách thùng" giống mọi nút khác; `UiConsistencyTests` giờ đòi mọi Button trên MainForm cùng chiều cao, FlatStyle, nền hệ thống, không đậm.
+Rejected: giữ nút chính xanh cao 40 px; dời hai nút lên thanh của khung size (người dùng chọn giữ chỗ).
+
+### D-017 Lưới size và "Thông tin đóng thùng" chia bằng SplitContainer, nhớ chiều cao khung dưới theo px logic
+Date: 2026-12-02 · Status: Active · Scope: ui-csharp (MainForm, UiSettings, SizeListSection) · From: F-016 (người dùng quyết)
+Why: hàng cố định 170 px làm lưới size bị ép còn 0 px ở cửa sổ ≤ 720 px cao. Khung dưới cố định khi đổi cửa sổ (`FixedPanel = Panel2`), chỉ nhớ khi chính người dùng kéo (cờ `SplitterMoving`); số cột lưới = bề rộng / ô 140 px logic.
+Rejected: tỉ lệ % cố định; đặt khung thùng cạnh lưới khi cửa sổ rộng (phức tạp hơn nhu cầu).
