@@ -4,7 +4,7 @@
      Giữ dạng bảng, mỗi mục một dòng. Lý do nằm ở DECISIONS.md, mẹo nằm ở KNOWLEDGE.md. -->
 
 Status: READY
-Last updated: 2026-12-02 by /go F-016
+Last updated: 2026-12-03 by /go F-017
 Synced at commit: 617645b
 
 Ghi chú: sau F-012 repo chia hai nửa `csharp/` và `python/`; `data/`, `logs/`, `build_csharp.ps1` ở gốc. Dấu `?` = chưa đọc kỹ.
@@ -23,6 +23,7 @@ Ghi chú: sau F-012 repo chia hai nửa `csharp/` và `python/`; `data/`, `logs/
 | size-service | python/backend/size_service.py | Đọc layout cột thùng ↔ size của sheet (column_map, scan_ok) | F-003 |
 | box-service | python/backend/box_service.py | Phiên xuất Box List theo bước, chạy lại được từ bước lỗi | F-006 |
 | pdf-service | python/backend/pdf_service.py | Phiên import PO từ PDF theo bước (chèn dòng, PO, màu, số lượng, ẩn dòng) | F-007 |
+| pdf-batch | python/backend/pdf_batch_service.py | Lô nhiều PDF: mỗi PDF một sheet copy từ sheet nguồn, tên theo PO (`unique_sheet_name`), dọn sheet, nhập PO, xuất thùng; lỗi từng PDF thành item, dựng `message` tổng kết | F-017 |
 | com-manager | python/excel_automation/com/excel_com_manager.py | Điều khiển Excel sống qua COM: mở file (dùng lại workbook đang mở, không Close / Quit), sheet, quét size, ẩn/hiện dòng, chèn dòng/cột, `find_total_qty_column`, clear khối số lượng | F-001..F-003, F-014 |
 | com-state | python/excel_automation/com/com_state.py | `bulk_mode` lồng được (nơi duy nhất gán ScreenUpdating / Calculation), `force_interactive`, `restore_state` | F-014 |
 | quantity-writer | python/excel_automation/quantity/size_quantity_display_manager.py | Ghi ô số lượng theo size: chế độ thường (theo column_map hoặc vị trí, `None` = xóa ô) và chế độ phân thùng (kèm From/To Ctn dòng 15/16) | F-004, F-014 |
@@ -55,11 +56,12 @@ Không có HTTP. Contract tương đương là JSON-RPC 2.0 qua stdin/stdout c�
 | quantity.allocate (tóm tắt thùng, lưu items_per_box) / auto_save (ô trống của size đã tick = xóa ô) / read_items_per_box | quantity-service | command_registry | SizeListSection |
 | box.export (progress, start_from) | box-service | command_registry | ActionsSection |
 | pdf.parse / pdf.apply_import (progress, start_from; xóa số cũ trước khi ghi) | pdf-service | command_registry | ActionsSection |
+| pdf.import_batch {paths, source_sheet} (progress: step = vị trí PDF; trả items / done_count / failed_count / message / sheet_names / current_sheet) | pdf-batch | command_registry | ActionsSection |
 | config.get / set (gộp rồi kiểm một lần) / get_last_dir / save_last_dir | configs | command_registry | FilterConfigSection, SizeFilterConfigDialog, FilePickerMemory |
 | sidecar.ping / version / shutdown (+`save_error`) | rpc-server | command_registry.build_handlers | MainForm, BackendConnection |
 | notification `progress` {token, step, total, label} | rpc-server | rpc_server.serve | RpcClient.ProgressReceived → StepProgressDialog |
 
-Mã lỗi `data.code`: NO_WORKBOOK, EXCEL_GONE, WORKBOOK_GONE, COMMAND_FAILED, COM_BUSY, NO_SIZE_SELECTED, INVALID_SHEET_NAME, EXPORT_FAILED, EXPORT_STEP_FAILED, IMPORT_STEP_FAILED, UNKNOWN_CONFIG. Giao thức: `-32700` (frame / JSON hỏng), `-32600` (request không hợp lệ), `-32601` (lệnh lạ); request không có `id` không được phản hồi. Phía C# tự sinh: TIMEOUT, SIDECAR_GONE, SIDECAR_START_FAILED, BACKEND_NOT_FOUND, BAD_RESULT. Lệnh dài (không hạn chờ ở cả hai đầu): session.open_file, session.prepare_copied_sheet, box.export, pdf.apply_import, pdf.parse.
+Mã lỗi `data.code`: NO_WORKBOOK, EXCEL_GONE, WORKBOOK_GONE, COMMAND_FAILED, COM_BUSY, NO_SIZE_SELECTED, INVALID_SHEET_NAME, EXPORT_FAILED, EXPORT_STEP_FAILED, IMPORT_STEP_FAILED, UNKNOWN_CONFIG. Giao thức: `-32700` (frame / JSON hỏng), `-32600` (request không hợp lệ), `-32601` (lệnh lạ); request không có `id` không được phản hồi. Phía C# tự sinh: TIMEOUT, SIDECAR_GONE, SIDECAR_START_FAILED, BACKEND_NOT_FOUND, BAD_RESULT. Lệnh dài (không hạn chờ ở cả hai đầu): session.open_file, session.prepare_copied_sheet, box.export, pdf.apply_import, pdf.parse, pdf.import_batch. `session.open_file` trả thêm `remembered_sheet` (F-017).
 
 ### Data (tables / collections)
 Không có DB. Dữ liệu dùng chung là file config JSON và bố cục template packing list.
@@ -69,6 +71,7 @@ Không có DB. Dữ liệu dùng chung là file config JSON và bố cục templ
 | data/template_configs/size_filter_config.json | column, start_row, end_row, sheet_name | SizeFilterConfig | config.set | com-manager, quantity-writer, box-export, excel-session |
 | data/template_configs/box_list_export_config.json | box_start_row, box_end_row, carton_count_row, po/color cell, max_rows_per_column, font | BoxListExportConfig | (tay) | box-export |
 | data/template_configs/dialog_config.json | last_dirs | DialogConfigManager | config.save_last_dir | FilePickerMemory qua RPC |
+| data/template_configs/dialog_config.json | copy_source_sheets {normcase(abspath(file)): sheet} | DialogConfigManager (get / save_copy_source_sheet) | session.copy_sheet, session.rename_sheet, pdf.import_batch | session.open_file (chuyển tới sheet đã nhớ) |
 | UiSettings (C#) | Width, Height, Left, Top, Maximized, BoxInfoHeight (px logic 96 DPI, mặc định 170; `ClampBoxInfoHeight`) (file `ui_settings.json`) | csharp/ExcelController.UI/UiSettings.cs | MainForm | MainForm |
 | Template packing list (sheet Excel) | dòng 14–18 header; 15/16 From/To Ctn; G18 công thức `/N` = pcs mỗi thùng; dữ liệu từ dòng 19; A = PO, E = màu, F = size (theo config), cột size + 1… = cột thùng; cột "Tot QTY" chặn cuối (tìm theo nhãn, không đoán); dòng "TOT QTY" ngay dưới size cuối | template_layout.py | com-manager, quantity-writer, po-color | mọi module COM |
 
@@ -95,7 +98,7 @@ Không có DB. Dữ liệu dùng chung là file config JSON và bố cục templ
 | UiControls (Button/Caption/ValueLabel/Row/ToolTips, enum ButtonKind = Normal, Dialog; không còn kiểu nút chính) — nơi duy nhất `new Button` | csharp/ExcelController.UI/UiControls.cs | ui-csharp (F-013) | mọi Section, Dialog |
 | UiMessage (Info/Warn/Error/Confirm/AskSaveOnExit) — nơi duy nhất gọi MessageBox / TaskDialog | csharp/ExcelController.UI/UiMessage.cs | ui-csharp (F-013) | Sections, Dialogs, MainForm |
 | DialogBase (Body, ButtonBar, AddField, SetButtons; form AutoSize, AutoScaleMode.Dpi) | csharp/ExcelController.UI/Dialogs/DialogBase.cs | ui-csharp (F-013) | SheetRenameDialog, SizeFilterConfigDialog, StepProgressDialog |
-| FilePickerMemory, StepProgressDialog (+ShowResult) | csharp/ExcelController.UI/Dialogs/ | ui-csharp | FileSection, ActionsSection |
+| FilePickerMemory, StepProgressDialog (+ShowResult, +StartStep(int, string), +FailStep) | csharp/ExcelController.UI/Dialogs/ | ui-csharp | FileSection, ActionsSection |
 | SheetNameRules.Validate (rỗng, > 31 ký tự, ký tự cấm, trùng tên) | csharp/ExcelController.UI/SheetNameRules.cs | ui-csharp (F-014) | SheetRenameDialog; backend kiểm lại và trả INVALID_SHEET_NAME |
 
 ## Architecture rules

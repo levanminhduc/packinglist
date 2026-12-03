@@ -1,12 +1,22 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from backend.excel_session import ExcelSession
 from backend.errors import RpcError
+from excel_automation.config.dialog_config_manager import DialogConfigManager
+
+_CONFIG_DIR = TemporaryDirectory()
+
+
+def temp_dialog_config():
+    config_dir = Path(tempfile.mkdtemp(dir=_CONFIG_DIR.name))
+    return DialogConfigManager(config_file=str(config_dir / "dialog_config.json"))
 
 
 class FakeExcelApp:
@@ -163,7 +173,7 @@ class FakeComManager:
 
 def open_session(manager=None):
     manager = manager or FakeComManager()
-    session = ExcelSession(manager_factory=lambda config: manager)
+    session = ExcelSession(dialog_config=temp_dialog_config(), manager_factory=lambda config: manager)
     session.open_file({"path": "D:/du_lieu/6012.xlsx"})
     return session, manager
 
@@ -171,7 +181,7 @@ def open_session(manager=None):
 class TestNoWorkbook(unittest.TestCase):
 
     def test_refuses_every_command_before_a_file_is_opened(self):
-        session = ExcelSession(manager_factory=lambda config: FakeComManager())
+        session = ExcelSession(dialog_config=temp_dialog_config(), manager_factory=lambda config: FakeComManager())
 
         with self.assertRaises(RpcError) as caught:
             session.reload_sheets({})
@@ -272,7 +282,7 @@ class TestDetach(unittest.TestCase):
             managers.append(manager)
             return manager
 
-        session = ExcelSession(manager_factory=factory)
+        session = ExcelSession(dialog_config=temp_dialog_config(), manager_factory=factory)
         session.open_file({"path": "D:/du_lieu/6012.xlsx"})
         session.detach({})
 
@@ -301,7 +311,7 @@ class TestManagerLifetime(unittest.TestCase):
             self.managers.append(manager)
             return manager
 
-        self.session = ExcelSession(manager_factory=factory)
+        self.session = ExcelSession(dialog_config=temp_dialog_config(), manager_factory=factory)
         self.session.open_file({"path": "D:/du_lieu/6012.xlsx"})
 
     def test_reuses_one_manager_while_the_workbook_is_healthy(self):
@@ -614,6 +624,7 @@ class TestDuplicateCommands(unittest.TestCase):
 
         manager = FakeComManager()
         self.session = ExcelSession(
+            dialog_config=temp_dialog_config(),
             manager_factory=lambda config: manager,
             detector_factory=factory,
         )
@@ -659,6 +670,7 @@ def open_quantity_session(display_manager=None, worksheet_values=None):
     manager = FakeComManager()
     display_manager = display_manager or RecordingDisplayManager()
     session = ExcelSession(
+        dialog_config=temp_dialog_config(),
         manager_factory=lambda config: manager,
         display_manager_factory=lambda config: display_manager,
     )
@@ -855,6 +867,7 @@ def open_box_session(fail_at=None):
     manager = FakeComManager()
     export_manager = FakeExportManager(fail_at=fail_at)
     session = ExcelSession(
+        dialog_config=temp_dialog_config(),
         manager_factory=lambda config: manager,
         export_manager_factory=lambda config: export_manager,
     )
@@ -973,6 +986,7 @@ class TestPdfCommands(unittest.TestCase):
         self.po = FakeFieldManager()
         self.color = FakeFieldManager()
         self.session = ExcelSession(
+            dialog_config=temp_dialog_config(),
             manager_factory=lambda config: self.manager,
             display_manager_factory=lambda config: self.display_manager,
             po_manager_factory=lambda config: self.po,
@@ -1061,6 +1075,7 @@ class TestImportOntoAClearedSheet(unittest.TestCase):
         self.manager = FakeComManager()
         self.display_manager = RecordingDisplayManager(written=3)
         self.session = ExcelSession(
+            dialog_config=temp_dialog_config(),
             manager_factory=lambda config: self.manager,
             display_manager_factory=lambda config: self.display_manager,
             po_manager_factory=lambda config: FakeFieldManager(),
@@ -1133,6 +1148,7 @@ class TestConfigCommands(unittest.TestCase):
         self.config.get_sheet_name = lambda: self.config._values["sheet_name"]
         self.config.update_config = self._update_config
         self.session = ExcelSession(
+            dialog_config=temp_dialog_config(),
             manager_factory=lambda config: FakeComManager(),
             config=self.config,
         )
@@ -1201,6 +1217,7 @@ class TestHeaderAndPoll(unittest.TestCase):
         self.po = FakeFieldManager(current="PO-123")
         self.color = FakeFieldManager(current="BLACK")
         self.session = ExcelSession(
+            dialog_config=temp_dialog_config(),
             manager_factory=lambda config: self.manager,
             po_manager_factory=lambda config: self.po,
             color_manager_factory=lambda config: self.color,
@@ -1252,7 +1269,7 @@ class TestHeaderAndPoll(unittest.TestCase):
         self.assertTrue(result["workbook_alive"])
 
     def test_poll_reports_the_missing_workbook_instead_of_failing(self):
-        session = ExcelSession(manager_factory=lambda config: FakeComManager())
+        session = ExcelSession(dialog_config=temp_dialog_config(), manager_factory=lambda config: FakeComManager())
 
         result = session.poll({})
 
@@ -1313,7 +1330,7 @@ class TestColumnMapCommand(unittest.TestCase):
         self.assertFalse(session.size_column_scan_ok)
 
     def test_starts_out_assuming_the_layout_is_readable_until_told_otherwise(self):
-        session = ExcelSession(manager_factory=lambda config: FakeComManager())
+        session = ExcelSession(dialog_config=temp_dialog_config(), manager_factory=lambda config: FakeComManager())
 
         self.assertEqual(session.size_column_map, {})
         self.assertTrue(session.size_column_scan_ok)

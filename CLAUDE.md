@@ -26,11 +26,13 @@ cd python && python -m backend
 # Tests
 python -m pytest python/tests                       # All Python tests
 python -m pytest python/tests/test_size_service.py -v   # Single test file
-python -m pytest python/tests/test_live_excel_e2e.py -v # Needs a real Excel
+python -m pytest python/tests/test_size_service.py -k ten_test -v   # Single test
+python -m pytest python/tests/test_live_excel_e2e.py -v # Needs a real Excel; EXCELCTL_SKIP_LIVE=1 skips it
 dotnet test csharp/ExcelController.sln              # All C# tests
+dotnet test csharp/ExcelController.sln --filter "FullyQualifiedName~BackendContractTests"   # One class
 
 # Build the C# app + backend together
-.\build_csharp.ps1
+.\build_csharp.ps1                       # -SkipBackend: reuse dist/excel_backend; -FrameworkDependent: no bundled .NET
 # Output: dist/ExcelController/ExcelRealtimeController.exe
 #         dist/ExcelController/backend/excel_backend.exe
 ```
@@ -38,6 +40,10 @@ dotnet test csharp/ExcelController.sln              # All C# tests
 `EXCELCTL_PYTHON` tro toi interpreter dung cho sidecar khi chay o che do dev.
 Mac dinh: `%LOCALAPPDATA%\miniconda3\python.exe`, neu khong co thi dung `python` tren PATH.
 Repo khong co venv: chay pytest bang chinh interpreter do.
+Khong co file cau hinh pytest (ini/toml), khong co lint hay typecheck.
+Mot so test C# (`PythonSidecarTests`, `BackendContractTests`, `BackendConnectionTests`) spawn sidecar Python that, nen `dotnet test` can interpreter co du `requirements.txt`.
+
+`README.md` mo ta ban Tkinter/pandas cu (`excel_realtime_controller.py`, `main.py`, `scripts/`) da bi xoa: khong dung lam nguon su that.
 
 ## Architecture
 
@@ -53,7 +59,7 @@ python/
     errors.py, com_worker.py  #   RpcError, COM worker thread + busy retry
     command_registry.py       #   COMMANDS: ten lenh -> handler
     excel_session.py          #   ExcelSession = cac mixin trong session/
-    session/                  #   core, workbook, sizes, quantity, po_color, box, pdf, config
+    session/                  #   core, workbook, sizes, quantity, box, pdf, config
     *_service.py              #   quantity, size, box, pdf
   excel_automation/           # Business logic on COM — NO UI imports
     sheet_utils.py            #   normalize_size_value, doi chu cot <-> so
@@ -70,6 +76,22 @@ build_csharp.ps1
 ```
 
 **UI and business logic live in different processes.** The C# side never touches Excel; everything goes through an RPC command registered in `python/backend/command_registry.py`. Adding or renaming a command is a contract change on both sides (`ExcelController.UI/Dto`, `BackendContractTests`).
+
+### RPC protocol
+
+- Framing kieu LSP tren stdin/stdout cua sidecar: `Content-Length: N\r\n\r\n` + body JSON-RPC 2.0 UTF-8 (`MessageFraming.cs` <-> `rpc_server.py`). Stdout chi danh cho giao thuc (`take_protocol_stdout` doi `sys.stdout` sang stderr); log ra stderr va `logs/rpc_server.log`.
+- Sidecar xu ly tung request tuan tu. Handler chay tren `ComWorker` (tu thu lai khi Excel ban), tru `DIRECT_METHODS` (`sidecar.ping`, `sidecar.version`).
+- Timeout: Python 100 s, C# 120 s. Lenh chay lau khong co timeout va phai khai o ca hai phia: `LONG_RUNNING_METHODS` (`command_registry.py`) va `BackendConnection.LongRunningMethods`.
+- Lenh trong `PROGRESS_METHODS` nhan them `progress` va gui notification `progress` (token = id request) -> `RpcClient.ProgressReceived` -> `StepProgressDialog`.
+- Loi: `RpcError(code, message, step)` -> `error.data.code` -> `RpcException.Code` ben C# (vi du `NO_WORKBOOK`). Message tieng Viet hien thang cho nguoi dung.
+
+Them lenh moi: method trong mixin o `python/backend/session/` + dong trong `COMMANDS` + DTO trong `Dto/SessionDto.cs` + ten lenh trong `BackendContractTests`.
+
+### UI shell (C#)
+
+- `MainForm` giu `BackendConnection`, `AppState` (state + event cho cac Section) va mot `BusyGate` chung cho ca app. Section ke thua `SectionBase` va goi RPC qua `RunGuardedAsync` / `RunGuardedWaitAsync` (lay gate, hien loi qua `UiError`).
+- UI khong chua nghiep vu: validate, tinh thung, dung thong bao deu o backend.
+- `UiControls` la noi duy nhat tao `Button`, `UiMessage` la noi duy nhat goi `MessageBox`/`TaskDialog`, mau va kich thuoc lay tu `UiTheme`; dialog ke thua `DialogBase`.
 
 ### Key Patterns
 
@@ -90,7 +112,7 @@ build_csharp.ps1
 
 ## Agent & Subagent Rules
 
-- **Codebase discovery**: Khi cần tìm hiểu codebase (tìm file, hiểu kiến trúc, tìm symbol, class, function), luôn ưu tiên dùng `mcp__auggie__codebase-retrieval` (Context Engine) thay vì đọc từng file thủ công. Áp dụng cho cả main agent và tất cả subagent (superpowers, Plan, Explore, general-purpose).
+- **Codebase discovery**: Khi cần tìm hiểu codebase (tìm file, hiểu kiến trúc, tìm symbol, class, function), luôn ưu tiên dùng `mcp__auggie-local__codebase-retrieval` thay vì đọc từng file thủ công. Áp dụng cho cả main agent và tất cả subagent (superpowers, Plan, Explore, general-purpose).
 
 ## Conventions
 
@@ -101,6 +123,7 @@ build_csharp.ps1
 - **Logging**: Every Python module uses `logging.getLogger(__name__)`; logs go to `logs/` directory
 - **Error handling**: Public methods use try/except with `logger.error()` and re-raise as `RuntimeError` with Vietnamese messages; the sidecar maps them to `RpcError`
 - **C# UI**: one section or dialog per file under `Sections/` and `Dialogs/`
+- **Python tests**: fake COM trong `python/tests/fakes.py`; test cần Excel thật chỉ có `test_live_excel_e2e.py`
 
 ## Dependencies
 
@@ -155,5 +178,3 @@ Rules that always hold:
 - Typecheck: chưa có (C#: trình biên dịch khi `dotnet build`)
 - Build:     `.\build_csharp.ps1` (PyInstaller cho backend + `dotnet publish` cho UI, ra `dist/ExcelController/`)
 
-## Conventions
-Xem mục Conventions ở trên. Test Python dùng fake COM trong `python/tests/fakes.py`; test cần Excel thật chỉ có `test_live_excel_e2e.py`.

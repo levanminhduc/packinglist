@@ -1,6 +1,8 @@
 from typing import Any, Callable, Dict, List, Optional
 
 from backend import quantity_service
+from backend.errors import RpcError
+from backend.pdf_batch_service import PdfBatchRunner, build_duplicate_message
 from backend.pdf_service import FIRST_WRITE_STEP, PdfImportSession
 from excel_automation.quantity.box_column_planner import count_box_columns, plan_box_columns
 
@@ -111,3 +113,40 @@ class PdfCommands:
 
         with self.bulk():
             return self._pdf_import.run(start_from=start_from, progress=progress)
+
+    def _check_batch_request(self, paths: List[str], source_sheet: str) -> None:
+        if not paths:
+            raise RpcError("COMMAND_FAILED", "Chưa chọn file PDF nào để nhập.")
+        manager = self.manager
+        if source_sheet not in manager.get_sheet_names():
+            raise RpcError(
+                "COMMAND_FAILED", f"Không tìm thấy sheet nguồn '{source_sheet}' trong file Excel."
+            )
+        with self.domain_errors():
+            manager.switch_sheet(source_sheet)
+        duplicates = self.detect_duplicates({})["duplicates"]
+        if duplicates:
+            raise RpcError("COMMAND_FAILED", build_duplicate_message(source_sheet, duplicates))
+
+    def import_batch(
+        self,
+        params: Dict[str, Any],
+        progress: Optional[Callable[[int, int, str], None]] = None,
+    ) -> Dict[str, Any]:
+        paths = list(params.get("paths") or [])
+        source_sheet = params.get("source_sheet") or ""
+        self._check_batch_request(paths, source_sheet)
+        runner = PdfBatchRunner(self, paths, source_sheet, progress)
+        try:
+            result = runner.run()
+        finally:
+            self._reset_after_batch()
+        if runner.created:
+            self._remember_copy_source(self.manager.current_file, source_sheet)
+        return result
+
+    def _reset_after_batch(self) -> None:
+        self.size_column_map = {}
+        self.size_column_scan_ok = True
+        self._box_export = None
+        self._pdf_import = None

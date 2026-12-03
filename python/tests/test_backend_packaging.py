@@ -82,6 +82,7 @@ class TestBackendSpec(unittest.TestCase):
             "backend.size_service",
             "backend.box_service",
             "backend.pdf_service",
+            "backend.pdf_batch_service",
             "backend.session.core",
             "backend.session.workbook",
             "backend.session.sizes",

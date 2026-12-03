@@ -34,6 +34,8 @@ public sealed class ActionsSection : SectionBase
 
     private readonly Button _importButton = UiControls.Button(
         "Nhập &PO từ PDF", "Đọc PO từ file PDF và ghi vào Excel (Alt+P)");
+    private readonly Button _batchButton = UiControls.Button(
+        "Nhập nhiề&u PDF", "Nhập nhiều PDF cùng lúc, mỗi PDF một sheet mới (Alt+U)");
     private readonly Button _exportButton = UiControls.Button(
         "&Xuất danh sách thùng", "Xuất danh sách thùng ra sheet mới (Alt+X)");
 
@@ -43,12 +45,15 @@ public sealed class ActionsSection : SectionBase
 
         var row = UiControls.Row();
         _importButton.Margin = new Padding(0, 0, UiTheme.RowGap, 0);
+        _batchButton.Margin = new Padding(0, 0, UiTheme.RowGap, 0);
         _exportButton.Margin = new Padding(0);
         row.Controls.Add(_importButton);
+        row.Controls.Add(_batchButton);
         row.Controls.Add(_exportButton);
         Controls.Add(row);
 
         _importButton.Click += async (_, _) => await ImportFromPdfAsync();
+        _batchButton.Click += async (_, _) => await ImportBatchAsync();
         _exportButton.Click += (_, _) => ExportBoxList();
     }
 
@@ -77,30 +82,146 @@ public sealed class ActionsSection : SectionBase
         RunGuarded(() =>
         {
             using var dialog = new StepProgressDialog(title, steps);
-
-            void OnProgress(object? sender, ProgressEventArgs e)
-            {
-                if (dialog.IsDisposed) return;
-                dialog.BeginInvoke(() =>
+            dialog.RetryRequested += async (_, step) => await run(dialog, step);
+            ShowProgress(
+                dialog,
+                e =>
                 {
                     dialog.StartStep(e.Step);
                     if (e.Step > firstStep) dialog.CompleteStep(e.Step - 1);
-                });
-            }
-
-            Context.Backend.ProgressReceived += OnProgress;
-            dialog.RetryRequested += async (_, step) => await run(dialog, step);
-            dialog.Shown += async (_, _) => await run(dialog, firstStep);
-
-            try
-            {
-                dialog.ShowDialog(this);
-            }
-            finally
-            {
-                Context.Backend.ProgressReceived -= OnProgress;
-            }
+                },
+                () => run(dialog, firstStep));
         });
+    }
+
+    private void ShowProgress(
+        StepProgressDialog dialog,
+        Action<ProgressEventArgs> onProgress,
+        Func<Task> start)
+    {
+        void OnProgress(object? sender, ProgressEventArgs e)
+        {
+            if (dialog.IsDisposed) return;
+            dialog.BeginInvoke(() => onProgress(e));
+        }
+
+        Context.Backend.ProgressReceived += OnProgress;
+        dialog.Shown += async (_, _) => await start();
+
+        try
+        {
+            dialog.ShowDialog(this);
+        }
+        finally
+        {
+            Context.Backend.ProgressReceived -= OnProgress;
+        }
+    }
+
+    private async Task ImportBatchAsync()
+    {
+        if (!RequireWorkbook()) return;
+
+        var sourceSheet = State.CurrentSheet;
+        if (string.IsNullOrEmpty(sourceSheet))
+        {
+            UiMessage.Warn(this, "Vui lòng chọn sheet nguồn trước!");
+            return;
+        }
+
+        string[] paths;
+        using (var picker = new OpenFileDialog
+        {
+            Title = "Chọn các file PDF chứa PO",
+            Filter = "File PDF (*.pdf)|*.pdf|Tất cả (*.*)|*.*",
+            Multiselect = true,
+        })
+        {
+            await FilePickerMemory.ApplyLastDirAsync(
+                picker, Context.Backend.Client, FilePickerMemory.Pdf);
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            paths = picker.FileNames;
+        }
+
+        if (paths.Length == 0) return;
+
+        await FilePickerMemory.RememberAsync(
+            paths[0], Context.Backend.Client, FilePickerMemory.Pdf);
+
+        var text = $"Nhập {paths.Length} file PDF, mỗi file vào một sheet mới sao chép từ sheet "
+            + $"\"{sourceSheet}\"?\n\nSố lượng chưa lưu trên lưới sẽ không được giữ lại.";
+        if (!UiMessage.Confirm(this, text)) return;
+
+        await RunGuardedWaitAsync("nhập nhiều PDF", () =>
+        {
+            ShowBatchProgress(paths, sourceSheet);
+            return Task.CompletedTask;
+        });
+    }
+
+    private void ShowBatchProgress(string[] paths, string sourceSheet)
+    {
+        var names = paths.Select(Path.GetFileName).OfType<string>().ToArray();
+        using var dialog = new StepProgressDialog("Đang nhập nhiều PDF...", names);
+        var lastStep = -1;
+        ShowProgress(
+            dialog,
+            e =>
+            {
+                dialog.StartStep(e.Step, e.Label);
+                if (e.Step > lastStep && e.Step > 0) dialog.CompleteStep(e.Step - 1);
+                lastStep = e.Step;
+            },
+            () => RunBatchAsync(dialog, paths, sourceSheet));
+    }
+
+    private async Task RunBatchAsync(
+        StepProgressDialog dialog,
+        string[] paths,
+        string sourceSheet)
+    {
+        Context.Sizes.DiscardPendingEdits();
+        SetStatus("Đang nhập nhiều PDF - số lượng chưa lưu trên lưới sẽ được thay bằng dữ liệu PDF");
+
+        try
+        {
+            var result = await Context.Backend.Client.CallAsync<PdfBatchResult>(
+                "pdf.import_batch", new { paths, source_sheet = sourceSheet });
+
+            SetStatus(result.status);
+            State.SetSheetNames(result.sheet_names);
+            if (result.current_sheet is not null) State.SetCurrentSheet(result.current_sheet);
+            if (Context.WorkbookChanged is not null) await Context.WorkbookChanged();
+
+            dialog.ShowResult(result.message, result.failed_count > 0);
+            for (var i = 0; i < result.items.Count; i++)
+            {
+                if (result.items[i].status == "failed") dialog.FailStep(i);
+            }
+        }
+        catch (RpcException error)
+        {
+            dialog.ShowError(-1, error.Message, false);
+            SetStatus("Lỗi khi nhập nhiều PDF");
+            if (error.Code is "NO_WORKBOOK" or "EXCEL_GONE" or "WORKBOOK_GONE" or "SIDECAR_GONE") return;
+
+            await ReloadSheetsAfterFailureAsync();
+            if (Context.WorkbookChanged is not null) await Context.WorkbookChanged();
+        }
+    }
+
+    private async Task ReloadSheetsAfterFailureAsync()
+    {
+        try
+        {
+            var sheets = await Context.Backend.Client.CallAsync<SheetListResult>(
+                "session.reload_sheets", new { });
+            State.SetSheetNames(sheets.sheet_names);
+            State.SetCurrentSheet(sheets.current_sheet);
+        }
+        catch (RpcException)
+        {
+        }
     }
 
     private async Task RunExportAsync(StepProgressDialog dialog, List<string> sizes, int startFrom)
@@ -189,6 +310,12 @@ public sealed class ActionsSection : SectionBase
             lines.Add("");
             lines.Add($"Tổng trên PDF ({parsed.ordertotal_from_pdf:N0}) khác tổng cộng dồn "
                 + $"({parsed.total_quantity:N0}) - hãy kiểm tra lại.");
+        }
+        else if (parsed.ordertotal_from_pdf is null)
+        {
+            lines.Add("");
+            lines.Add("Không tìm thấy dòng \"Order total\" trên PDF nên không đối chiếu được "
+                + "tổng số lượng - hãy kiểm tra lại.");
         }
         lines.Add("");
         lines.Add("Nhập vào Excel?");

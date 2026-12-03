@@ -292,7 +292,7 @@ class TestLongRunningMethods(unittest.TestCase):
         self.assertTrue(PROGRESS_METHODS <= LONG_RUNNING_METHODS)
         self.assertEqual(LONG_RUNNING_METHODS, {
             "session.open_file", "session.prepare_copied_sheet",
-            "box.export", "pdf.apply_import", "pdf.parse",
+            "box.export", "pdf.apply_import", "pdf.parse", "pdf.import_batch",
         })
 
     def test_moi_lenh_long_running_deu_co_that(self):

@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import Dict, Any, Tuple, Optional
 import logging
@@ -145,6 +146,32 @@ class DialogConfigManager:
             logger.info(f"Đã lưu thư mục gần nhất {kind}: {directory}")
         except Exception as e:
             logger.error(f"Lỗi khi lưu thư mục gần nhất {kind}: {e}")
+
+    @staticmethod
+    def _file_key(file_path: str) -> str:
+        return os.path.normcase(os.path.abspath(file_path))
+
+    def get_copy_source_sheet(self, file_path: str) -> Optional[str]:
+        try:
+            sheets = self.config.get('copy_source_sheets')
+            if not isinstance(sheets, dict):
+                return None
+            sheet_name = sheets.get(self._file_key(file_path))
+            return sheet_name or None
+        except Exception as e:
+            logger.error(f"Lỗi khi đọc sheet nguồn đã nhớ của {file_path}: {e}")
+            return None
+
+    def save_copy_source_sheet(self, file_path: str, sheet_name: str) -> None:
+        try:
+            sheets = self.config.get('copy_source_sheets')
+            updated = dict(sheets) if isinstance(sheets, dict) else {}
+            updated[self._file_key(file_path)] = sheet_name
+            self.config['copy_source_sheets'] = updated
+            self._save_config()
+            logger.info(f"Đã nhớ sheet nguồn {sheet_name} cho {file_path}")
+        except Exception as e:
+            logger.error(f"Lỗi khi lưu sheet nguồn đã nhớ của {file_path}: {e}")
 
     def save_main_window_geometry(self, width: int, height: int, x: int, y: int) -> None:
         try:

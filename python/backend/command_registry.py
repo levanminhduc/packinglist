@@ -30,6 +30,7 @@ COMMANDS: Dict[str, str] = {
 
     "pdf.parse": "parse_pdf",
     "pdf.apply_import": "apply_import",
+    "pdf.import_batch": "import_batch",
 
     "config.get": "get_config",
     "config.set": "set_config",
@@ -37,7 +38,7 @@ COMMANDS: Dict[str, str] = {
     "config.save_last_dir": "save_last_dir",
 }
 
-PROGRESS_METHODS = frozenset({"box.export", "pdf.apply_import"})
+PROGRESS_METHODS = frozenset({"box.export", "pdf.apply_import", "pdf.import_batch"})
 
 LONG_RUNNING_METHODS = PROGRESS_METHODS | frozenset({
     "session.open_file",

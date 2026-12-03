@@ -97,3 +97,23 @@ Rejected: giữ nút chính xanh cao 40 px; dời hai nút lên thanh của khun
 Date: 2026-12-02 · Status: Active · Scope: ui-csharp (MainForm, UiSettings, SizeListSection) · From: F-016 (người dùng quyết)
 Why: hàng cố định 170 px làm lưới size bị ép còn 0 px ở cửa sổ ≤ 720 px cao. Khung dưới cố định khi đổi cửa sổ (`FixedPanel = Panel2`), chỉ nhớ khi chính người dùng kéo (cờ `SplitterMoving`); số cột lưới = bề rộng / ô 140 px logic.
 Rejected: tỉ lệ % cố định; đặt khung thùng cạnh lưới khi cửa sổ rộng (phức tạp hơn nhu cầu).
+
+### D-018 Trình tự nhập nhiều PDF nằm trọn ở backend trong một lệnh RPC (`pdf.import_batch`)
+Date: 2026-12-03 · Status: Active · Scope: pdf-batch, excel-session, ui-csharp (ActionsSection) · From: F-017
+Why: UI không chứa nghiệp vụ; một lệnh giữ gate suốt lô (poll không chen giữa các bước) và test được bằng fake COM.
+Rejected: UI gọi lần lượt 6 lệnh có sẵn cho từng PDF (luật đặt tên và bỏ qua khi lỗi rơi vào C#).
+
+### D-019 Nhập nhiều PDF là nút riêng; mỗi PDF một sheet sao chép từ sheet đang chọn, tên = số PO
+Date: 2026-12-03 · Status: Active · Scope: ui-csharp (ActionsSection), pdf-batch · From: F-017 (người dùng quyết)
+Why: nút "Nhập PO từ PDF" ghi vào sheet đang chọn; bật chọn nhiều file trên cùng nút sẽ khiến một nút có hai nghĩa. Tên sheet = `po_number` đã bỏ số 0 đầu, trùng (không phân biệt hoa thường) thì thêm `(2)`, `(3)`. Sheet nguồn có size trùng thì từ chối cả lô, không hỏi giữa chừng.
+Rejected: Multiselect trên nút cũ; hỏi xác nhận từng PDF.
+
+### D-020 PDF lỗi trong lô: bỏ qua, chạy tiếp, giữ sheet đã tạo; mọi lỗi và cảnh báo nêu trong `message` tổng kết
+Date: 2026-12-03 · Status: Active · Scope: pdf-batch, StepProgressDialog · From: F-017 (người dùng quyết; verifier vòng 1)
+Why: xóa sheet trong Excel không hoàn tác được nên app không tự xóa sheet dở. Không có bước xác nhận từng PDF, nên cảnh báo (lệch tổng, thiếu thùng, không thấy "Tot QTY", tên `(2)`) phải hiện trong hộp tiến trình (D-007) qua `message`.
+Rejected: tự xóa sheet dở; dừng cả lô ở PDF lỗi đầu tiên.
+
+### D-021 Nhớ sheet nguồn theo đường dẫn file trong `dialog_config.json` ở backend
+Date: 2026-12-03 · Status: Active · Scope: configs (DialogConfigManager), excel-session (workbook) · From: F-017
+Why: mở file và copy sheet đều do backend làm; khóa = `normcase(abspath(path))`; ghi nhớ lỗi không làm hỏng thao tác; sheet đã nhớ không còn / ẩn thì mở như cũ.
+Rejected: lưu ở `UiSettings` phía C# (thêm một vòng RPC).

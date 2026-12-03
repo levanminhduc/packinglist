@@ -74,7 +74,9 @@ public sealed class FileSection : SectionBase
                 "session.open_file", new { path = dialog.FileName });
 
             State.SetWorkbook(result.file_path, result.sheet_names, result.current_sheet);
-            SetStatus($"Đã mở {result.file_name}");
+            SetStatus(result.remembered_sheet is null
+                ? $"Đã mở {result.file_name}"
+                : $"Đã mở {result.file_name} - sheet '{result.remembered_sheet}' (sheet đã sao chép lần trước)");
 
             if (Context.WorkbookChanged is not null) await Context.WorkbookChanged();
         });

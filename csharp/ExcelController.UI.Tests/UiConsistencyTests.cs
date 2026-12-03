@@ -76,7 +76,7 @@ public class UiConsistencyTests
     }
 
     [Fact]
-    public void ActionsSectionHoldsExactlyTheTwoLiveButtons()
+    public void ActionsSectionHoldsExactlyTheThreeLiveButtons()
     {
         OnStaThread(() =>
         {
@@ -90,7 +90,7 @@ public class UiConsistencyTests
                 .ToList();
 
             Assert.Equal(
-                new[] { "Nhập PO từ PDF", "Xuất danh sách thùng" }.OrderBy(text => text).ToList(),
+                new[] { "Nhập PO từ PDF", "Nhập nhiều PDF", "Xuất danh sách thùng" }.OrderBy(text => text).ToList(),
                 texts);
         });
     }
@@ -142,9 +142,12 @@ public class UiConsistencyTests
             var buttons = Descendants(actions).OfType<Button>().ToList();
 
             var pdf = Assert.Single(buttons, button => button.Text.Replace("&", "") == "Nhập PO từ PDF");
+            var batch = Assert.Single(buttons, button => button.Text.Replace("&", "") == "Nhập nhiều PDF");
             var export = Assert.Single(buttons, button => button.Text.Replace("&", "") == "Xuất danh sách thùng");
 
+            Assert.Equal(3, buttons.Count);
             Assert.Equal('P', char.ToUpperInvariant(MnemonicOf(pdf.Text)));
+            Assert.Equal('U', char.ToUpperInvariant(MnemonicOf(batch.Text)));
             Assert.Equal('X', char.ToUpperInvariant(MnemonicOf(export.Text)));
         });
     }

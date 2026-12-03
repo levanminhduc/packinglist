@@ -5,7 +5,9 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from backend.command_registry import PROGRESS_METHODS, build_handlers, command_names
+from backend.command_registry import (
+    COMMANDS, LONG_RUNNING_METHODS, PROGRESS_METHODS, build_handlers, command_names,
+)
 from backend.rpc_server import DIRECT_METHODS
 
 
@@ -39,10 +41,27 @@ class TestCommandNames(unittest.TestCase):
             "size.detect_duplicates", "size.delete_duplicate_rows",
             "quantity.read_items_per_box", "quantity.allocate", "quantity.auto_save",
             "box.export",
-            "pdf.parse", "pdf.apply_import",
+            "pdf.parse", "pdf.apply_import", "pdf.import_batch",
             "config.get", "config.set", "config.get_last_dir", "config.save_last_dir",
         ]:
             self.assertIn(expected, names)
+
+    def test_the_batch_import_is_a_long_command_that_reports_progress(self):
+        self.assertIn("pdf.import_batch", COMMANDS)
+        self.assertEqual(COMMANDS["pdf.import_batch"], "import_batch")
+        self.assertIn("pdf.import_batch", PROGRESS_METHODS)
+        self.assertIn("pdf.import_batch", LONG_RUNNING_METHODS)
+
+    def test_the_batch_import_is_handed_the_progress_channel(self):
+        spy = SpySession()
+
+        def progress(step, total, label):
+            pass
+
+        build_handlers(spy)["pdf.import_batch"]({}, progress)
+
+        self.assertEqual(spy.calls[0][0], "import_batch")
+        self.assertEqual(spy.calls[0][2], {"progress": progress})
 
     def test_the_commands_nobody_calls_are_gone(self):
         names = set(command_names())

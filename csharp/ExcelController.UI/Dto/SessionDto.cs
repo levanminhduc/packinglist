@@ -4,7 +4,8 @@ public sealed record OpenFileResult(
     string file_path,
     string file_name,
     List<string> sheet_names,
-    string? current_sheet);
+    string? current_sheet,
+    string? remembered_sheet = null);
 
 public sealed record SheetListResult(
     List<string> sheet_names,
@@ -110,3 +111,22 @@ public sealed record PdfImportResult(
     List<List<object>> inserted,
     string status,
     string message);
+
+public sealed record PdfBatchItem(
+    string file_name,
+    string status,
+    string? po_number,
+    string? sheet_name,
+    string? box_sheet_name,
+    string? failed_step,
+    string? error,
+    List<string> warnings);
+
+public sealed record PdfBatchResult(
+    List<PdfBatchItem> items,
+    int done_count,
+    int failed_count,
+    string status,
+    string message,
+    List<string> sheet_names,
+    string? current_sheet);

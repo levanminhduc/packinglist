@@ -55,7 +55,7 @@ public class BackendContractTests : IAsyncLifetime
         "size.delete_duplicate_rows",
         "quantity.read_items_per_box", "quantity.allocate", "quantity.auto_save",
         "box.export",
-        "pdf.parse", "pdf.apply_import",
+        "pdf.parse", "pdf.apply_import", "pdf.import_batch",
         "config.get", "config.set", "config.get_last_dir", "config.save_last_dir",
     };
 

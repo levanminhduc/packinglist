@@ -83,6 +83,24 @@ public sealed class StepProgressDialog : DialogBase
         Refresh();
     }
 
+    public void StartStep(int index, string detail)
+    {
+        if (index < 0 || index >= _labels.Count) return;
+        _currentStep = index;
+        for (var i = 0; i < index; i++) MarkDone(i);
+        _labels[index].Text = $"[>]  {_steps[index]} - {detail}...";
+        _labels[index].ForeColor = UiTheme.Info;
+        _bar.Value = Math.Min(100, index * 100 / Math.Max(1, _steps.Count));
+        Refresh();
+    }
+
+    public void FailStep(int index)
+    {
+        if (index < 0 || index >= _labels.Count) return;
+        _labels[index].Text = "[!]  " + _steps[index];
+        _labels[index].ForeColor = UiTheme.Danger;
+    }
+
     public void CompleteStep(int index)
     {
         MarkDone(index);

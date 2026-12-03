@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from backend.errors import RpcError
 from excel_automation.com.excel_com_manager import InvalidSheetNameError
@@ -29,12 +29,26 @@ class WorkbookCommands:
         self.size_column_scan_ok = True
         self.items_per_box = None
 
+        remembered_sheet = self._jump_to_remembered_sheet(path)
+
         return {
             "file_path": path,
             "file_name": Path(path).name,
             "sheet_names": self._manager.get_sheet_names(),
             "current_sheet": self._manager.current_sheet,
+            "remembered_sheet": remembered_sheet,
         }
+
+    def _jump_to_remembered_sheet(self, path: str) -> Optional[str]:
+        try:
+            remembered = self._dialog_config.get_copy_source_sheet(path)
+            if not remembered or remembered not in self._manager.get_sheet_names():
+                return None
+            self._manager.switch_sheet(remembered)
+            return remembered
+        except Exception as error:
+            logger.warning("Không chuyển được tới sheet nguồn đã nhớ: %s", error)
+            return None
 
     def switch_sheet(self, params: Dict[str, Any]) -> Dict[str, Any]:
         manager = self.manager
@@ -53,12 +67,22 @@ class WorkbookCommands:
     def copy_sheet(self, params: Dict[str, Any]) -> Dict[str, Any]:
         manager = self.manager
         with self.domain_errors():
+            source_sheet = params.get("sheet_name") or manager.current_sheet
             new_sheet_name = manager.copy_sheet(params.get("sheet_name"))
+            self._remember_copy_source(manager.current_file, source_sheet)
             return {
                 "new_sheet_name": new_sheet_name,
                 "sheet_names": manager.get_sheet_names(),
                 "current_sheet": manager.current_sheet,
             }
+
+    def _remember_copy_source(self, file_path: Optional[str], sheet_name: Optional[str]) -> None:
+        if not file_path or not sheet_name:
+            return
+        try:
+            self._dialog_config.save_copy_source_sheet(file_path, sheet_name)
+        except Exception as error:
+            logger.warning("Không lưu được sheet nguồn đã nhớ: %s", error)
 
     def prepare_copied_sheet(self, params: Dict[str, Any]) -> Dict[str, Any]:
         manager = self.manager
@@ -89,10 +113,20 @@ class WorkbookCommands:
                 manager.rename_sheet(params["old_name"], params["new_name"])
             except InvalidSheetNameError as error:
                 raise RpcError("INVALID_SHEET_NAME", str(error))
+            self._follow_renamed_source(manager.current_file, params["old_name"], params["new_name"])
             return {
                 "sheet_names": manager.get_sheet_names(),
                 "current_sheet": manager.current_sheet,
             }
+
+    def _follow_renamed_source(self, file_path: Optional[str], old_name: str, new_name: str) -> None:
+        if not file_path:
+            return
+        try:
+            if self._dialog_config.get_copy_source_sheet(file_path) == old_name:
+                self._dialog_config.save_copy_source_sheet(file_path, new_name)
+        except Exception as error:
+            logger.warning("Không cập nhật được sheet nguồn đã nhớ: %s", error)
 
     def get_header_info(self, params: Dict[str, Any]) -> Dict[str, Any]:
         manager = self.manager

@@ -1,305 +1,93 @@
-# Excel Automation - Dự Án Tự Động Hóa Excel
+# Excel Realtime Controller
 
-Dự án Python chuyên nghiệp để đọc, ghi và xử lý file Excel tự động trên máy local.
+Ứng dụng desktop Windows hỗ trợ làm packing list hàng may mặc xuất khẩu trên một file Excel đang mở: quét size, nhập số lượng, chia thùng, xuất box list, nhập PO từ PDF.
 
-## 🎯 Tính Năng
+Gồm hai tiến trình:
 
-### Excel Real-Time Controller (excel_realtime_controller.py)
-Ứng dụng GUI điều khiển Excel real-time với các tính năng:
+- `csharp/` — giao diện WinForms `ExcelRealtimeController.exe` (.NET 8), là thứ duy nhất người dùng chạy.
+- `python/` — sidecar `python -m backend` (đóng gói thành `backend/excel_backend.exe`), do giao diện tự khởi động, điều khiển Excel qua COM.
 
-- 📂 **Mở File Excel**: Hỗ trợ .xlsx, .xls, .xlsm, .xlsb qua COM automation
-- 📑 **Quản lý Sheets**: Chuyển đổi và reload sheets dễ dàng
-- 🔍 **Quét Sizes**: Tự động quét và hiển thị danh sách sizes từ cột cấu hình
-- 👁️ **Ẩn/Hiện Dòng**: Ẩn dòng real-time theo sizes đã chọn, hiện lại tất cả dòng
-- 📝 **Update PO**: Cập nhật hàng loạt mã PO cho các dòng
-- 🎨 **Update Color**: Cập nhật hàng loạt mã màu cho các dòng
-- 📊 **Nhập Số Lượng**: Nhập số lượng cho từng size và ghi trực tiếp vào Excel
-- ⚙️ **Cấu hình linh hoạt**: Tùy chỉnh cột, dòng bắt đầu/kết thúc để quét
-- 💾 **Lưu vị trí cửa sổ**: Tự động nhớ vị trí và kích thước cửa sổ
+Hai bên nói chuyện bằng JSON-RPC 2.0 qua stdin/stdout. Giao diện không chạm vào Excel.
 
-### Excel Automation Core
-- ✅ **Đọc Excel**: Hỗ trợ đọc file .xlsx, .xls, .xlsm, .xlsb
-- ✅ **Ghi Excel**: Tạo và ghi file Excel với nhiều phương thức
-- ✅ **Xử lý dữ liệu**: Làm sạch, lọc, tổng hợp, merge dữ liệu
-- ✅ **Định dạng**: Tự động format header, borders, colors, freeze panes
-- ✅ **Batch Processing**: Xử lý hàng loạt nhiều file
-- ✅ **Backup tự động**: Tự động backup file trước khi xử lý
-- ✅ **Logging**: Ghi log chi tiết mọi thao tác
+## Tính năng
 
-#### Hướng dẫn build dự án thành file .exe
-- Build file exe từ file spec cơ bản cần xác nhận ghi đè
-pyinstaller excel_realtime_controller.spec --clean
-- Lệnh build không cần xác nhận (tự động ghi đè):
-pyinstaller excel_realtime_controller.spec --clean --noconfirm
+- Mở file Excel, chọn, sao chép và đổi tên sheet.
+- Quét size theo cột và khoảng dòng cấu hình được; phát hiện và xóa dòng size trùng.
+- Nhập số lượng theo size, tự lưu vào sheet, tự chia thùng nguyên và thùng ghép.
+- Xuất box list ra sheet mới.
+- Đọc PO từ file PDF và ghi vào packing list.
 
-## 📁 Cấu Trúc Dự Án
+## Yêu cầu
 
-```
-PythonExcel/
-├── excel_automation/       # Package chính
-│   ├── __init__.py
-│   ├── reader.py          # Đọc Excel
-│   ├── writer.py          # Ghi Excel
-│   ├── processor.py       # Xử lý dữ liệu
-│   ├── formatter.py       # Định dạng Excel
-│   └── utils.py           # Tiện ích
-├── config/                # Cấu hình
-│   ├── __init__.py
-│   └── settings.py
-├── data/                  # Dữ liệu
-│   ├── input/            # File đầu vào
-│   ├── output/           # File đầu ra
-│   ├── templates/        # Template Excel
-│   └── backup/           # Backup files
-├── scripts/              # Scripts automation
-│   ├── daily_report.py   # Báo cáo hàng ngày
-│   ├── data_import.py    # Import dữ liệu
-│   └── batch_process.py  # Xử lý hàng loạt
-├── tests/                # Unit tests
-├── logs/                 # Log files
-├── main.py              # Entry point
-├── requirements.txt     # Dependencies
-├── .env.example        # Environment template
-└── README.md           # Tài liệu này
-```
+- Windows có cài Microsoft Excel.
+- .NET 8 SDK.
+- Python với các gói trong `python/requirements.txt`. Repo không dùng venv.
+- Tùy chọn, cho PDF dạng scan: Tesseract OCR và Poppler.
 
-## 🚀 Cài Đặt
+## Cài đặt
 
-### 1. Clone hoặc tải dự án
-
-```bash
-cd PythonExcel
-```
-
-### 2. Tạo Virtual Environment (Khuyến nghị)
-
-```bash
-# Tạo virtual environment
-python -m venv venv
-
-# Kích hoạt (Windows)
-venv\Scripts\activate
-
-# Kích hoạt (Linux/macOS)
-source venv/bin/activate
-```
-
-### 3. Cài đặt dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Cấu hình môi trường
-
-```bash
-# Copy file .env.example thành .env
+```powershell
+pip install -r python/requirements.txt
+dotnet restore csharp/ExcelController.sln
 copy .env.example .env
-
-# Chỉnh sửa .env theo nhu cầu (nếu cần)
 ```
 
-## 📖 Hướng Dẫn Sử Dụng
+File `.env` không bắt buộc; nó chỉ chứa cấu hình đọc PDF (xem `.env.example`).
 
-### Chạy Excel Real-Time Controller
+Giao diện tìm interpreter cho sidecar theo thứ tự: biến môi trường `EXCELCTL_PYTHON`, rồi `%LOCALAPPDATA%\miniconda3\python.exe`, rồi `python` trên PATH.
 
-```bash
-python excel_realtime_controller.py
+## Chạy
+
+```powershell
+dotnet run --project csharp/ExcelController.UI
 ```
 
-**Quy trình sử dụng:**
-1. Nhấn "📂 Chọn File Excel" để mở file
-2. Chọn sheet cần làm việc từ dropdown
-3. Nhấn "🔍 Quét Sizes" để tìm các sizes trong file
-4. Chọn sizes cần hiển thị bằng checkbox
-5. Sử dụng các chức năng:
-   - **👁️ Ẩn dòng ngay**: Ẩn các dòng không thuộc sizes đã chọn
-   - **👁️‍🗨️ Hiện tất cả**: Hiện lại tất cả dòng đã ẩn
-   - **📝 Update PO**: Cập nhật mã PO hàng loạt
-   - **🎨 Update Color**: Cập nhật mã màu hàng loạt
-   - **📝 Nhập Số Lượng Size**: Nhập số lượng cho từng size
-6. Nhấn "⚙️ Settings" để cấu hình cột và dòng quét
+Chạy riêng sidecar để gỡ lỗi giao thức (JSON-RPC trên stdin, log ra stderr):
 
-### Sử dụng qua Main.py
-
-```bash
-python main.py
+```powershell
+cd python
+python -m backend
 ```
 
-### Chạy Scripts Riêng Lẻ
+## Test
 
-#### 1. Tạo báo cáo hàng ngày
-
-```bash
-python scripts/daily_report.py
+```powershell
+python -m pytest python/tests
+python -m pytest python/tests/test_size_service.py -v
+dotnet test csharp/ExcelController.sln
 ```
 
-#### 2. Import dữ liệu từ nhiều file
+`python/tests/test_live_excel_e2e.py` cần Excel thật; đặt `EXCELCTL_SKIP_LIVE=1` để bỏ qua. Một số test C# khởi động sidecar Python thật nên cần interpreter đã cài đủ gói.
 
-```bash
-python scripts/data_import.py
+## Đóng gói
+
+```powershell
+.\build_csharp.ps1
 ```
 
-#### 3. Xử lý hàng loạt
+Kết quả nằm ở `dist/ExcelController/`: `ExcelRealtimeController.exe` và `backend/excel_backend.exe`, chạy được trên máy không cài Python hay .NET.
 
-```bash
-python scripts/batch_process.py
+- `-SkipBackend`: dùng lại backend đã đóng gói ở `dist/excel_backend`.
+- `-FrameworkDependent`: không kèm runtime .NET.
+
+## Cấu trúc
+
+```
+csharp/
+  ExcelController.Ipc/     Kết nối sidecar: framing, RpcClient, PythonSidecar
+  ExcelController.UI/      WinForms: MainForm, Sections/, Dialogs/, Dto/
+  ExcelController.*.Tests/ xUnit
+python/
+  backend/                 Sidecar JSON-RPC: rpc_server, command_registry, session/
+  excel_automation/        Nghiệp vụ trên COM: sizes, quantity, box, pdf, po_color, config
+  tests/                   pytest
+  excel_backend.spec       PyInstaller
+data/template_configs/     Cấu hình JSON (lọc size, dialog, box list)
+logs/                      Log của sidecar (rpc_server.log)
+build_csharp.ps1
 ```
 
-### Sử dụng trong Code Python
+## Dữ liệu và log
 
-```python
-from excel_automation import ExcelReader, ExcelWriter, ExcelProcessor, ExcelFormatter
-
-# Đọc file Excel
-reader = ExcelReader("data/input/myfile.xlsx")
-df = reader.read_with_pandas()
-
-# Xử lý dữ liệu
-processor = ExcelProcessor()
-df_clean = processor.clean_data(df, drop_duplicates=True)
-
-# Ghi file Excel
-writer = ExcelWriter("data/output/result.xlsx")
-writer.write_dataframe(df_clean)
-
-# Định dạng
-formatter = ExcelFormatter("data/output/result.xlsx")
-formatter.format_header()
-formatter.auto_adjust_column_width()
-```
-
-## 🔧 Các Module Chính
-
-### 1. ExcelReader - Đọc Excel
-
-```python
-reader = ExcelReader("file.xlsx")
-
-# Đọc với pandas
-df = reader.read_with_pandas(sheet_name="Sheet1")
-
-# Đọc với openpyxl
-ws = reader.read_with_openpyxl(sheet_name="Sheet1")
-
-# Lấy danh sách sheets
-sheets = reader.get_sheet_names()
-
-# Đọc tất cả sheets
-all_sheets = reader.read_all_sheets()
-```
-
-### 2. ExcelWriter - Ghi Excel
-
-```python
-writer = ExcelWriter("output.xlsx")
-
-# Ghi DataFrame
-writer.write_dataframe(df, sheet_name="Data")
-
-# Ghi nhiều sheets
-writer.write_multiple_sheets({
-    'Sheet1': df1,
-    'Sheet2': df2
-})
-
-# Append dữ liệu
-writer.append_dataframe(df, sheet_name="Data")
-```
-
-### 3. ExcelProcessor - Xử lý dữ liệu
-
-```python
-processor = ExcelProcessor()
-
-# Làm sạch dữ liệu
-df_clean = processor.clean_data(df, drop_duplicates=True, fill_na=0)
-
-# Lọc dữ liệu
-df_filtered = processor.filter_data(df, {'Status': 'Active'})
-
-# Tổng hợp
-df_agg = processor.aggregate_data(df, group_by=['Category'], agg_dict={'Amount': 'sum'})
-
-# Merge
-df_merged = processor.merge_data(df1, df2, on='ID', how='inner')
-```
-
-### 4. ExcelFormatter - Định dạng
-
-```python
-formatter = ExcelFormatter("file.xlsx")
-
-# Format header
-formatter.format_header(bg_color="366092", font_color="FFFFFF")
-
-# Tự động điều chỉnh độ rộng cột
-formatter.auto_adjust_column_width()
-
-# Thêm viền
-formatter.add_borders()
-
-# Freeze panes
-formatter.freeze_panes(row=1)
-```
-
-## ⚙️ Cấu Hình
-
-Chỉnh sửa file `.env` để thay đổi cấu hình:
-
-```env
-DEBUG=False
-DATA_INPUT_DIR=data/input
-DATA_OUTPUT_DIR=data/output
-LOG_LEVEL=INFO
-AUTO_BACKUP=True
-BACKUP_KEEP_DAYS=30
-```
-
-## 📝 Logging
-
-Tất cả hoạt động được ghi log vào `logs/app.log`:
-
-```python
-from excel_automation.utils import setup_logging
-import logging
-
-setup_logging("logs/app.log", logging.INFO)
-logger = logging.getLogger(__name__)
-logger.info("Thông báo của bạn")
-```
-
-## 🧪 Testing
-
-```bash
-# Chạy tests
-pytest tests/
-
-# Chạy với coverage
-pytest tests/ --cov=excel_automation
-```
-
-## 🤝 Đóng Góp
-
-Mọi đóng góp đều được hoan nghênh! Vui lòng:
-
-1. Fork dự án
-2. Tạo branch mới (`git checkout -b feature/AmazingFeature`)
-3. Commit changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to branch (`git push origin feature/AmazingFeature`)
-5. Tạo Pull Request
-
-## 📄 License
-
-Dự án này được phát hành dưới MIT License.
-
-## 👤 Tác Giả
-
-Your Name - your.email@example.com
-
-## 🙏 Acknowledgments
-
-- Pandas - Data manipulation
-- OpenPyXL - Excel file handling
-- XlsxWriter - Excel file creation
-
+- Chạy từ mã nguồn: cấu hình ở `data/template_configs/`, log ở `logs/`.
+- Bản đóng gói: cấu hình của người dùng ở `%APPDATA%\ExcelRealtimeController`, log ở thư mục `logs` cạnh `excel_backend.exe`.
