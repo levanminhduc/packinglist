@@ -951,8 +951,10 @@ class TestBoxCommands(unittest.TestCase):
 
 class FakePdfParser:
 
-    @staticmethod
-    def parse(path):
+    style_code = "6012"
+
+    @classmethod
+    def parse(cls, path):
         return SimpleNamespace(
             raw_po="PO 123",
             po_number="123",
@@ -962,6 +964,7 @@ class FakePdfParser:
             source_file=path,
             ordertotal_from_pdf=45,
             quantity_mismatch=False,
+            style_code=cls.style_code,
         )
 
 
@@ -1001,6 +1004,72 @@ class TestPdfCommands(unittest.TestCase):
         self.assertEqual(result["po_number"], "123")
         self.assertEqual(result["size_quantities"], {"038": 45})
         self.assertNotIn("Data", str(type(result)))
+
+    def _use_pdf_style(self, style_code):
+        self.session._pdf_parser = type("StyledParser", (FakePdfParser,), {"style_code": style_code})
+
+    def test_parse_blocks_a_pdf_whose_style_differs_from_the_open_file(self):
+        self._use_pdf_style("4230")
+
+        with self.assertRaises(RpcError) as caught:
+            self.session.parse_pdf({"path": "D:/du_lieu/po.pdf"})
+
+        self.assertEqual(caught.exception.code, "STYLE_MISMATCH")
+        message = str(caught.exception)
+        for part in ("po.pdf", "4230", "6012.xlsx", "6012"):
+            self.assertIn(part, message)
+
+    def test_parse_keeps_the_old_keys_and_adds_the_style_keys_when_styles_match(self):
+        result = self.session.parse_pdf({"path": "D:/du_lieu/po.pdf"})
+
+        for key in ("raw_po", "po_number", "color_code", "size_quantities",
+                    "total_quantity", "source_file", "ordertotal_from_pdf",
+                    "quantity_mismatch"):
+            self.assertIn(key, result)
+        self.assertEqual(result["style_code"], "6012")
+        self.assertEqual(result["workbook_style"], "6012")
+        self.assertIs(result["style_mismatch"], False)
+
+    def test_parse_does_not_block_when_no_workbook_is_open(self):
+        session = ExcelSession(
+            dialog_config=temp_dialog_config(),
+            manager_factory=lambda config: self.manager,
+            pdf_parser=type("StyledParser", (FakePdfParser,), {"style_code": "4230"}),
+        )
+
+        result = session.parse_pdf({"path": "D:/du_lieu/po.pdf"})
+
+        self.assertIs(result["style_mismatch"], False)
+        self.assertEqual(result["style_code"], "4230")
+        self.assertEqual(result["workbook_style"], "")
+
+    def test_parse_does_not_block_when_the_file_name_has_no_digits(self):
+        self.session.open_file({"path": "D:/du_lieu/packing.xlsx"})
+        self._use_pdf_style("4230")
+
+        result = self.session.parse_pdf({"path": "D:/du_lieu/po.pdf"})
+
+        self.assertIs(result["style_mismatch"], False)
+        self.assertEqual(result["workbook_style"], "")
+
+    def test_parse_does_not_block_when_the_pdf_has_no_style_code(self):
+        self._use_pdf_style("")
+
+        result = self.session.parse_pdf({"path": "D:/du_lieu/po.pdf"})
+
+        self.assertIs(result["style_mismatch"], False)
+        self.assertEqual(result["style_code"], "")
+
+    def test_parse_can_be_told_to_allow_a_style_mismatch(self):
+        self._use_pdf_style("4230")
+
+        result = self.session.parse_pdf({
+            "path": "D:/du_lieu/po.pdf", "allow_style_mismatch": True,
+        })
+
+        self.assertIs(result["style_mismatch"], True)
+        self.assertEqual(result["style_code"], "4230")
+        self.assertEqual(result["workbook_style"], "6012")
 
     def test_apply_import_writes_po_colour_and_quantities(self):
         result = self.session.apply_import({

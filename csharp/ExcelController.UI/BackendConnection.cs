@@ -12,6 +12,7 @@ public sealed class BackendConnection : IAsyncDisposable
         "pdf.apply_import",
         "pdf.parse",
         "pdf.import_batch",
+        "pdf.check_batch",
     };
 
     private static readonly TimeSpan SaveShutdownWait = TimeSpan.FromSeconds(120);

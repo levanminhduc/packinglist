@@ -56,6 +56,7 @@ public class BackendContractTests : IAsyncLifetime
         "quantity.read_items_per_box", "quantity.allocate", "quantity.auto_save",
         "box.export",
         "pdf.parse", "pdf.apply_import", "pdf.import_batch",
+        "pdf.check_batch",
         "config.get", "config.set", "config.get_last_dir", "config.save_last_dir",
     };
 
@@ -114,6 +115,13 @@ public class BackendContractTests : IAsyncLifetime
         Assert.Equal(
             python,
             BackendConnection.LongRunningMethods.OrderBy(name => name, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void CheckBatchIsExemptFromTheUiTimeout()
+    {
+        Assert.Contains("pdf.check_batch", BackendConnection.LongRunningMethods);
+        Assert.Contains("pdf.check_batch", ReadPythonRegistry().Long);
     }
 
     [Theory]

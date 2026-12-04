@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 _PARSE_CACHE_FILE = "data/cache/pdf_parse_cache.json"
 _PARSE_CACHE_MAX_ENTRIES = 20
-_PARSE_CACHE_VERSION = 2
+_PARSE_CACHE_VERSION = 3
 _memory_cache: Dict[str, "PDFPOData"] = {}
 
 
@@ -27,6 +27,7 @@ class PDFPOData:
     source_file: str = ""
     ordertotal_from_pdf: Optional[int] = None
     quantity_mismatch: bool = False
+    style_code: str = ""
 
 
 def _build_cache_key(path: Path) -> str:
@@ -111,15 +112,19 @@ class PDFPOParser:
         return (raw_po, cleaned)
 
     @staticmethod
-    def _extract_color_code(full_text: str) -> str:
-        pattern = r'(?:^|\s)(\d{11,})\s'
-        match = re.search(pattern, full_text)
+    def _find_article_no(full_text: str) -> str:
+        match = re.search(r'(?:^|\s)(\d{11,})\s', full_text)
         if not match:
             raise RuntimeError("Không tìm thấy Article Number trong file PDF")
+        return match.group(1)
 
-        article_no = match.group(1)
-        color_code = article_no[4:8]
-        return color_code
+    @staticmethod
+    def _extract_color_code(full_text: str) -> str:
+        return PDFPOParser._find_article_no(full_text)[4:8]
+
+    @staticmethod
+    def _extract_style_code(full_text: str) -> str:
+        return PDFPOParser._find_article_no(full_text)[:4]
 
     @staticmethod
     def _normalize_size(size_str: str) -> str:
@@ -218,7 +223,8 @@ class PDFPOParser:
             total_quantity=total_quantity,
             source_file=str(path),
             ordertotal_from_pdf=ordertotal,
-            quantity_mismatch=mismatch
+            quantity_mismatch=mismatch,
+            style_code=PDFPOParser._extract_style_code(full_text)
         )
 
         if cache_key is not None:

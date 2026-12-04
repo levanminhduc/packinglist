@@ -36,6 +36,7 @@ a = Analysis(
         'backend.box_service',
         'backend.pdf_service',
         'backend.pdf_batch_service',
+        'backend.pdf_style_check',
         'backend.session',
         'backend.session.core',
         'backend.session.workbook',

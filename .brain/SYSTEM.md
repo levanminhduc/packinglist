@@ -4,7 +4,7 @@
      Giữ dạng bảng, mỗi mục một dòng. Lý do nằm ở DECISIONS.md, mẹo nằm ở KNOWLEDGE.md. -->
 
 Status: READY
-Last updated: 2026-12-03 by /go F-017
+Last updated: 2026-12-04 by /go F-018
 Synced at commit: 617645b
 
 Ghi chú: sau F-012 repo chia hai nửa `csharp/` và `python/`; `data/`, `logs/`, `build_csharp.ps1` ở gốc. Dấu `?` = chưa đọc kỹ.
@@ -23,7 +23,8 @@ Ghi chú: sau F-012 repo chia hai nửa `csharp/` và `python/`; `data/`, `logs/
 | size-service | python/backend/size_service.py | Đọc layout cột thùng ↔ size của sheet (column_map, scan_ok) | F-003 |
 | box-service | python/backend/box_service.py | Phiên xuất Box List theo bước, chạy lại được từ bước lỗi | F-006 |
 | pdf-service | python/backend/pdf_service.py | Phiên import PO từ PDF theo bước (chèn dòng, PO, màu, số lượng, ẩn dòng) | F-007 |
-| pdf-batch | python/backend/pdf_batch_service.py | Lô nhiều PDF: mỗi PDF một sheet copy từ sheet nguồn, tên theo PO (`unique_sheet_name`), dọn sheet, nhập PO, xuất thùng; lỗi từng PDF thành item, dựng `message` tổng kết | F-017 |
+| pdf-batch | python/backend/pdf_batch_service.py | Lô nhiều PDF: mỗi PDF một sheet copy từ sheet nguồn, tên theo PO (`unique_sheet_name`), dọn sheet, nhập PO, xuất thùng; lỗi từng PDF thành item, dựng `message` tổng kết; `check_batch_request` kiểm lô trước khi ghi; `style_mismatch` skip / import | F-017, F-018 |
+| pdf-style-check | python/backend/pdf_style_check.py | Mã hàng của file Excel (dãy số đầu trong tên file), so với `style_code` của PDF, câu báo lệch mã, `check_batch` đọc trước cả lô | F-018 |
 | com-manager | python/excel_automation/com/excel_com_manager.py | Điều khiển Excel sống qua COM: mở file (dùng lại workbook đang mở, không Close / Quit), sheet, quét size, ẩn/hiện dòng, chèn dòng/cột, `find_total_qty_column`, clear khối số lượng | F-001..F-003, F-014 |
 | com-state | python/excel_automation/com/com_state.py | `bulk_mode` lồng được (nơi duy nhất gán ScreenUpdating / Calculation), `force_interactive`, `restore_state` | F-014 |
 | quantity-writer | python/excel_automation/quantity/size_quantity_display_manager.py | Ghi ô số lượng theo size: chế độ thường (theo column_map hoặc vị trí, `None` = xóa ô) và chế độ phân thùng (kèm From/To Ctn dòng 15/16) | F-004, F-014 |
@@ -32,7 +33,7 @@ Ghi chú: sau F-012 repo chia hai nửa `csharp/` và `python/`; `data/`, `logs/
 | box-export | python/excel_automation/box/box_list_export_manager.py, box_list_export_config.py | Đọc dải thùng, gộp size ghép, tạo sheet danh sách thùng, clipboard, kiểm tra thiếu số thùng | F-006 |
 | po-color | python/excel_automation/po_color/po_update_manager.py, color_code_update_manager.py | Đọc/ghi PO (cột A) và mã màu (cột E) hàng loạt, phạm vi dòng theo cột size; chỉ còn dùng trong pdf.apply_import và get_header_info | F-005, F-014 |
 | duplicates | python/excel_automation/sizes/duplicate_size_detector.py | Tìm và xóa dòng size trùng (xóa theo lô địa chỉ ≤ 255 ký tự, từ dưới lên) | F-008, F-014 |
-| pdf | python/excel_automation/pdf/pdf_po_parser.py, pdf_text_extractor.py | Trích text PDF (pdfplumber / liteparse / OCR) và parse PO, màu, size-số lượng ? | F-007 |
+| pdf | python/excel_automation/pdf/pdf_po_parser.py, pdf_text_extractor.py | Trích text PDF (pdfplumber / liteparse / OCR) và parse PO, màu (số 5–8 Article No.), mã hàng `style_code` (4 số đầu), size-số lượng; cache khóa theo `_PARSE_CACHE_VERSION` (3) | F-007, F-018 |
 | configs | python/excel_automation/config/size_filter_config.py, dialog_config_manager.py, path_helper.py | Config JSON và đường dẫn 2 chế độ (script: gốc repo; exe: %APPDATA%/ExcelRealtimeController) | F-009 |
 | sheet-utils | python/excel_automation/sheet_utils.py | normalize_size_value, get_size_sort_key, find_last_data_row, find_size_insert_row, đổi chữ cột ↔ số, chuẩn hóa giá trị Range của COM (`column_values`, `row_values`, `block_values` — nơi duy nhất `isinstance(x, tuple)`), `find_last_header_column` | F-012, F-014 |
 | template-layout | python/excel_automation/template_layout.py | Hằng số dòng/cột template dùng chung: HEADER_FIRST_ROW / HEADER_LAST_ROW / HEADER_ROWS, BOX_START_ROW, BOX_END_ROW, CARTON_COUNT_ROW, ITEMS_PER_BOX_ROW/COLUMN, DEFAULT_SCAN_END_COLUMN, DEFAULT_BOX_START_COLUMN, TOT_QTY_LABELS | F-012, F-014 |
@@ -55,13 +56,14 @@ Không có HTTP. Contract tương đương là JSON-RPC 2.0 qua stdin/stdout c�
 | size.scan / size.get_column_map / size.detect_duplicates / size.delete_duplicate_rows | excel-session, size-service, duplicates | command_registry | SizeListSection; SheetSection (sau copy sheet) |
 | quantity.allocate (tóm tắt thùng, lưu items_per_box) / auto_save (ô trống của size đã tick = xóa ô) / read_items_per_box | quantity-service | command_registry | SizeListSection |
 | box.export (progress, start_from) | box-service | command_registry | ActionsSection |
-| pdf.parse / pdf.apply_import (progress, start_from; xóa số cũ trước khi ghi) | pdf-service | command_registry | ActionsSection |
-| pdf.import_batch {paths, source_sheet} (progress: step = vị trí PDF; trả items / done_count / failed_count / message / sheet_names / current_sheet) | pdf-batch | command_registry | ActionsSection |
+| pdf.parse {path, allow_style_mismatch} (+`style_code`, `workbook_style`, `style_mismatch`; lệch mã → `STYLE_MISMATCH`) / pdf.apply_import (progress, start_from; xóa số cũ trước khi ghi) | pdf-service, pdf-style-check | command_registry | ActionsSection |
+| pdf.check_batch {paths} → {workbook_style, mismatched [{file_name, style_code}], matched_count, message} (không ghi Excel) | pdf-style-check | command_registry | ActionsSection (trước hộp xác nhận nhập lô) |
+| pdf.import_batch {paths, source_sheet, style_mismatch: skip (mặc định) / import} (progress: step = vị trí PDF; trả items / done_count / failed_count / message / sheet_names / current_sheet) | pdf-batch | command_registry | ActionsSection |
 | config.get / set (gộp rồi kiểm một lần) / get_last_dir / save_last_dir | configs | command_registry | FilterConfigSection, SizeFilterConfigDialog, FilePickerMemory |
 | sidecar.ping / version / shutdown (+`save_error`) | rpc-server | command_registry.build_handlers | MainForm, BackendConnection |
 | notification `progress` {token, step, total, label} | rpc-server | rpc_server.serve | RpcClient.ProgressReceived → StepProgressDialog |
 
-Mã lỗi `data.code`: NO_WORKBOOK, EXCEL_GONE, WORKBOOK_GONE, COMMAND_FAILED, COM_BUSY, NO_SIZE_SELECTED, INVALID_SHEET_NAME, EXPORT_FAILED, EXPORT_STEP_FAILED, IMPORT_STEP_FAILED, UNKNOWN_CONFIG. Giao thức: `-32700` (frame / JSON hỏng), `-32600` (request không hợp lệ), `-32601` (lệnh lạ); request không có `id` không được phản hồi. Phía C# tự sinh: TIMEOUT, SIDECAR_GONE, SIDECAR_START_FAILED, BACKEND_NOT_FOUND, BAD_RESULT. Lệnh dài (không hạn chờ ở cả hai đầu): session.open_file, session.prepare_copied_sheet, box.export, pdf.apply_import, pdf.parse, pdf.import_batch. `session.open_file` trả thêm `remembered_sheet` (F-017).
+Mã lỗi `data.code`: NO_WORKBOOK, EXCEL_GONE, WORKBOOK_GONE, COMMAND_FAILED, COM_BUSY, NO_SIZE_SELECTED, INVALID_SHEET_NAME, EXPORT_FAILED, EXPORT_STEP_FAILED, IMPORT_STEP_FAILED, UNKNOWN_CONFIG, STYLE_MISMATCH (F-018). Giao thức: `-32700` (frame / JSON hỏng), `-32600` (request không hợp lệ), `-32601` (lệnh lạ); request không có `id` không được phản hồi. Phía C# tự sinh: TIMEOUT, SIDECAR_GONE, SIDECAR_START_FAILED, BACKEND_NOT_FOUND, BAD_RESULT. Lệnh dài (không hạn chờ ở cả hai đầu): session.open_file, session.prepare_copied_sheet, box.export, pdf.apply_import, pdf.parse, pdf.import_batch, pdf.check_batch. `session.open_file` trả thêm `remembered_sheet` (F-017).
 
 ### Data (tables / collections)
 Không có DB. Dữ liệu dùng chung là file config JSON và bố cục template packing list.
@@ -96,7 +98,7 @@ Không có DB. Dữ liệu dùng chung là file config JSON và bố cục templ
 | UiError (hiện qua UiMessage) | csharp/ExcelController.UI/UiError.cs | ui-csharp | Sections, Dialogs |
 | UiTheme (màu, cỡ nút, padding, MonoFont) | csharp/ExcelController.UI/UiTheme.cs | ui-csharp (F-013) | mọi Section, Dialog |
 | UiControls (Button/Caption/ValueLabel/Row/ToolTips, enum ButtonKind = Normal, Dialog; không còn kiểu nút chính) — nơi duy nhất `new Button` | csharp/ExcelController.UI/UiControls.cs | ui-csharp (F-013) | mọi Section, Dialog |
-| UiMessage (Info/Warn/Error/Confirm/AskSaveOnExit) — nơi duy nhất gọi MessageBox / TaskDialog | csharp/ExcelController.UI/UiMessage.cs | ui-csharp (F-013) | Sections, Dialogs, MainForm |
+| UiMessage (Info/Warn/Error/Confirm/AskSaveOnExit/AskStyleMismatch) — nơi duy nhất gọi MessageBox / TaskDialog | csharp/ExcelController.UI/UiMessage.cs | ui-csharp (F-013) | Sections, Dialogs, MainForm |
 | DialogBase (Body, ButtonBar, AddField, SetButtons; form AutoSize, AutoScaleMode.Dpi) | csharp/ExcelController.UI/Dialogs/DialogBase.cs | ui-csharp (F-013) | SheetRenameDialog, SizeFilterConfigDialog, StepProgressDialog |
 | FilePickerMemory, StepProgressDialog (+ShowResult, +StartStep(int, string), +FailStep) | csharp/ExcelController.UI/Dialogs/ | ui-csharp | FileSection, ActionsSection |
 | SheetNameRules.Validate (rỗng, > 31 ký tự, ký tự cấm, trùng tên) | csharp/ExcelController.UI/SheetNameRules.cs | ui-csharp (F-014) | SheetRenameDialog; backend kiểm lại và trả INVALID_SHEET_NAME |

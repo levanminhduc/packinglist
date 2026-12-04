@@ -162,4 +162,79 @@ public class PdfBatchDtoTests
         Assert.Equal("6012.xlsx", result.file_name);
         Assert.Equal(new[] { "GOC" }, result.sheet_names);
     }
+
+    [Fact]
+    public void PdfBatchCheckResultDeserialisesStyleMismatchesAndCounts()
+    {
+        const string json = """
+            {"workbook_style": "6012",
+             "mismatched": [
+               {"file_name": "a.pdf", "style_code": "7777"},
+               {"file_name": "b.pdf", "style_code": "8888"}
+             ],
+             "matched_count": 3,
+             "message": "2 PDF lệch mã hàng"}
+            """;
+
+        var result = JsonSerializer.Deserialize<PdfBatchCheckResult>(json, Options)!;
+
+        Assert.Equal("6012", result.workbook_style);
+        Assert.Equal(3, result.matched_count);
+        Assert.Equal("2 PDF lệch mã hàng", result.message);
+        Assert.Equal(2, result.mismatched.Count);
+        Assert.Equal("a.pdf", result.mismatched[0].file_name);
+        Assert.Equal("7777", result.mismatched[0].style_code);
+        Assert.Equal("b.pdf", result.mismatched[1].file_name);
+        Assert.Equal("8888", result.mismatched[1].style_code);
+    }
+
+    [Fact]
+    public void PdfBatchCheckResultAcceptsAnEmptyMismatchList()
+    {
+        const string json = """
+            {"workbook_style": "", "mismatched": [], "matched_count": 0, "message": ""}
+            """;
+
+        var result = JsonSerializer.Deserialize<PdfBatchCheckResult>(json, Options)!;
+
+        Assert.Empty(result.mismatched);
+        Assert.Equal(0, result.matched_count);
+    }
+
+    [Fact]
+    public void PdfParseResultFromTheOldJsonWithoutStyleFieldsStillDeserialises()
+    {
+        const string json = """
+            {"raw_po": "9013568", "po_number": "9013568", "color_code": "BLK",
+             "size_quantities": {"044": 10, "046": 20}, "total_quantity": 30,
+             "source_file": "a.pdf", "ordertotal_from_pdf": 30,
+             "quantity_mismatch": false}
+            """;
+
+        var result = JsonSerializer.Deserialize<PdfParseResult>(json, Options)!;
+
+        Assert.True(string.IsNullOrEmpty(result.style_code));
+        Assert.True(string.IsNullOrEmpty(result.workbook_style));
+        Assert.False(result.style_mismatch);
+        Assert.Equal("9013568", result.po_number);
+        Assert.Equal(30, result.total_quantity);
+    }
+
+    [Fact]
+    public void PdfParseResultReadsTheStyleFields()
+    {
+        const string json = """
+            {"raw_po": "9013568", "po_number": "9013568", "color_code": "BLK",
+             "size_quantities": {"044": 10}, "total_quantity": 10,
+             "source_file": "a.pdf", "ordertotal_from_pdf": 10,
+             "quantity_mismatch": false,
+             "style_code": "7777", "workbook_style": "6012", "style_mismatch": true}
+            """;
+
+        var result = JsonSerializer.Deserialize<PdfParseResult>(json, Options)!;
+
+        Assert.Equal("7777", result.style_code);
+        Assert.Equal("6012", result.workbook_style);
+        Assert.True(result.style_mismatch);
+    }
 }

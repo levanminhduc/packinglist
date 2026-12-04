@@ -146,5 +146,48 @@ class TestParseUsesCache:
         assert mock_extract.call_count == 2
 
 
+class TestStyleCodeAndCacheVersion:
+
+    def test_cache_version_is_3_and_keys_start_with_v3(self, tmp_path):
+        f = tmp_path / "a.pdf"
+        f.write_bytes(b"abc")
+        assert pdf_po_parser._PARSE_CACHE_VERSION == 3
+        assert pdf_po_parser._build_cache_key(f).startswith("v3|")
+
+    def test_entry_written_under_a_v2_key_is_not_reused(self, isolated_cache, tmp_path):
+        pdf_file = tmp_path / "order.pdf"
+        pdf_file.write_bytes(b"%PDF-fake")
+        v3_key = pdf_po_parser._build_cache_key(pdf_file)
+        v2_key = "v2|" + v3_key.split("|", 1)[1]
+        pdf_po_parser._store_cached_parse(v2_key, make_pdf_data(po="1111111"))
+        pdf_po_parser._memory_cache.clear()
+
+        with patch.object(
+            pdf_po_parser, "extract_pdf_text", return_value=FULL_SAMPLE_TEXT
+        ) as mock_extract:
+            result = PDFPOParser.parse(str(pdf_file))
+
+        assert mock_extract.call_count == 1
+        assert result.po_number == "9013501"
+
+    def test_parse_returns_the_style_code_from_the_article_no(self, isolated_cache, tmp_path):
+        pdf_file = tmp_path / "order.pdf"
+        pdf_file.write_bytes(b"%PDF-fake")
+
+        with patch.object(pdf_po_parser, "extract_pdf_text", return_value=FULL_SAMPLE_TEXT):
+            result = PDFPOParser.parse(str(pdf_file))
+
+        assert result.style_code == "1234"
+        assert result.color_code == "0404"
+
+    def test_style_code_survives_the_disk_cache(self, isolated_cache):
+        data = make_pdf_data()
+        data.style_code = "4230"
+        pdf_po_parser._store_cached_parse("key1", data)
+        pdf_po_parser._memory_cache.clear()
+
+        assert pdf_po_parser._get_cached_parse("key1").style_code == "4230"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

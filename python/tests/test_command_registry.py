@@ -52,6 +52,11 @@ class TestCommandNames(unittest.TestCase):
         self.assertIn("pdf.import_batch", PROGRESS_METHODS)
         self.assertIn("pdf.import_batch", LONG_RUNNING_METHODS)
 
+    def test_the_batch_check_is_a_long_command_without_progress(self):
+        self.assertEqual(COMMANDS["pdf.check_batch"], "check_batch")
+        self.assertIn("pdf.check_batch", LONG_RUNNING_METHODS)
+        self.assertNotIn("pdf.check_batch", PROGRESS_METHODS)
+
     def test_the_batch_import_is_handed_the_progress_channel(self):
         spy = SpySession()
 

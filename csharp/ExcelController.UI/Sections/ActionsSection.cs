@@ -148,18 +148,34 @@ public sealed class ActionsSection : SectionBase
         await FilePickerMemory.RememberAsync(
             paths[0], Context.Backend.Client, FilePickerMemory.Pdf);
 
+        PdfBatchCheckResult? check = null;
+        await RunGuardedAsync(async () =>
+        {
+            check = await Context.Backend.Client.CallAsync<PdfBatchCheckResult>(
+                "pdf.check_batch", new { paths });
+        });
+        if (check is null) return;
+
+        var styleMismatch = "skip";
+        if (check.mismatched.Count > 0)
+        {
+            var choice = UiMessage.AskStyleMismatch(this, check.message);
+            if (choice == StyleMismatchChoice.Cancel) return;
+            if (choice == StyleMismatchChoice.ImportAll) styleMismatch = "import";
+        }
+
         var text = $"Nhập {paths.Length} file PDF, mỗi file vào một sheet mới sao chép từ sheet "
             + $"\"{sourceSheet}\"?\n\nSố lượng chưa lưu trên lưới sẽ không được giữ lại.";
         if (!UiMessage.Confirm(this, text)) return;
 
         await RunGuardedWaitAsync("nhập nhiều PDF", () =>
         {
-            ShowBatchProgress(paths, sourceSheet);
+            ShowBatchProgress(paths, sourceSheet, styleMismatch);
             return Task.CompletedTask;
         });
     }
 
-    private void ShowBatchProgress(string[] paths, string sourceSheet)
+    private void ShowBatchProgress(string[] paths, string sourceSheet, string styleMismatch)
     {
         var names = paths.Select(Path.GetFileName).OfType<string>().ToArray();
         using var dialog = new StepProgressDialog("Đang nhập nhiều PDF...", names);
@@ -172,13 +188,14 @@ public sealed class ActionsSection : SectionBase
                 if (e.Step > lastStep && e.Step > 0) dialog.CompleteStep(e.Step - 1);
                 lastStep = e.Step;
             },
-            () => RunBatchAsync(dialog, paths, sourceSheet));
+            () => RunBatchAsync(dialog, paths, sourceSheet, styleMismatch));
     }
 
     private async Task RunBatchAsync(
         StepProgressDialog dialog,
         string[] paths,
-        string sourceSheet)
+        string sourceSheet,
+        string styleMismatch)
     {
         Context.Sizes.DiscardPendingEdits();
         SetStatus("Đang nhập nhiều PDF - số lượng chưa lưu trên lưới sẽ được thay bằng dữ liệu PDF");
@@ -186,7 +203,7 @@ public sealed class ActionsSection : SectionBase
         try
         {
             var result = await Context.Backend.Client.CallAsync<PdfBatchResult>(
-                "pdf.import_batch", new { paths, source_sheet = sourceSheet });
+                "pdf.import_batch", new { paths, source_sheet = sourceSheet, style_mismatch = styleMismatch });
 
             SetStatus(result.status);
             State.SetSheetNames(result.sheet_names);

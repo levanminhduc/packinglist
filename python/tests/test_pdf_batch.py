@@ -39,6 +39,7 @@ def pdf_data(po="0009013568", po_number="9013568", sizes=None, **overrides):
         source_file="x.pdf",
         ordertotal_from_pdf=sum(sizes.values()),
         quantity_mismatch=False,
+        style_code="6012",
     )
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -212,10 +213,11 @@ class BatchCase(unittest.TestCase):
         self.events.clear()
         return self.session
 
-    def run_batch(self, paths, source="GOC", progress=None):
-        return self.session.import_batch(
-            {"paths": list(paths), "source_sheet": source}, progress=progress
-        )
+    def run_batch(self, paths, source="GOC", progress=None, style_mismatch=None):
+        params = {"paths": list(paths), "source_sheet": source}
+        if style_mismatch is not None:
+            params["style_mismatch"] = style_mismatch
+        return self.session.import_batch(params, progress=progress)
 
     def kinds(self, kind):
         return [event for event in self.events if event[0] == kind]
@@ -840,3 +842,62 @@ class TestWarningsReachTheSummaryMessage(BatchCase):
 
         self.assertEqual([item["status"] for item in result["items"]], ["ok", "ok"])
         self.assertNotIn("cảnh báo", result["message"].lower())
+
+
+class TestStyleMismatchInABatch(BatchCase):
+
+    def setUp(self):
+        super().setUp()
+        self.table[PDF_A] = pdf_data()
+        self.table[PDF_B] = pdf_data(
+            po="0009013570", po_number="9013570", style_code="4230"
+        )
+        self.table[PDF_C] = pdf_data(po="0009013571", po_number="9013571")
+        self.start()
+
+    def assert_b_skipped(self, result):
+        first, second, third = result["items"]
+        self.assertEqual(first["status"], "ok")
+        self.assertEqual(third["status"], "ok")
+        self.assertEqual(second["status"], "failed")
+        self.assertEqual(second["failed_step"], IMPORT_STEPS[0])
+        self.assertIn("4230", second["error"])
+        self.assertIn("6012", second["error"])
+        self.assertIsNone(second.get("sheet_name"))
+        self.assertEqual(len(self.kinds("copy")), 2)
+        self.assertNotIn("9013570", self.manager.sheet_names)
+        self.assertIn("b.pdf", result["message"])
+
+    def test_by_default_a_pdf_of_another_style_is_skipped(self):
+        self.assert_b_skipped(self.run_batch([PDF_A, PDF_B, PDF_C]))
+
+    def test_skip_mode_skips_a_pdf_of_another_style(self):
+        self.assert_b_skipped(
+            self.run_batch([PDF_A, PDF_B, PDF_C], style_mismatch="skip")
+        )
+
+    def test_import_mode_still_imports_it_with_a_warning(self):
+        result = self.run_batch([PDF_A, PDF_B, PDF_C], style_mismatch="import")
+
+        second = result["items"][1]
+        self.assertEqual(second["status"], "warning")
+        self.assertEqual(second["sheet_name"], "9013570")
+        self.assertTrue(any("4230" in text for text in second["warnings"]))
+        self.assertIn("4230", result["message"])
+        self.assertEqual(len(self.kinds("copy")), 3)
+
+    def test_matching_pdfs_have_no_style_warning_in_import_mode(self):
+        result = self.run_batch([PDF_A, PDF_C], style_mismatch="import")
+
+        for item in result["items"]:
+            self.assertEqual(item["status"], "ok")
+            self.assertEqual(item["warnings"], [])
+
+    def test_an_unknown_mode_is_refused_before_anything_is_written(self):
+        with self.assertRaises(RpcError) as caught:
+            self.run_batch([PDF_A, PDF_B], style_mismatch="maybe")
+
+        self.assertEqual(caught.exception.code, "COMMAND_FAILED")
+        self.assertEqual(self.kinds("copy"), [])
+        self.assertEqual(self.kinds("parse"), [])
+        self.assertEqual(self.manager.sheet_names, ["GOC"])

@@ -117,3 +117,13 @@ Rejected: tự xóa sheet dở; dừng cả lô ở PDF lỗi đầu tiên.
 Date: 2026-12-03 · Status: Active · Scope: configs (DialogConfigManager), excel-session (workbook) · From: F-017
 Why: mở file và copy sheet đều do backend làm; khóa = `normcase(abspath(path))`; ghi nhớ lỗi không làm hỏng thao tác; sheet đã nhớ không còn / ẩn thì mở như cũ.
 Rejected: lưu ở `UiSettings` phía C# (thêm một vòng RPC).
+
+### D-022 Nhập một PDF lệch mã hàng với file Excel đang mở thì chặn hẳn, không có nút bỏ qua
+Date: 2026-12-04 · Status: Active · Scope: pdf (pdf.parse), pdf-style-check, ui-csharp (ActionsSection) · From: F-018 (người dùng quyết)
+Why: tránh ghi PO của mã khác vào file đang mở. Mã PDF = 4 số đầu Article No.; mã file = dãy chữ số đầu trong tên file (để `6012 (1).xlsx` vẫn khớp); thiếu một trong hai thì không chặn. Lỗi `STYLE_MISMATCH` ném ngay ở `pdf.parse` nên UI không cần nhánh mới.
+Rejected: cảnh báo trong hộp xác nhận rồi vẫn cho nhập; so nguyên tên file; so cột D (Style).
+
+### D-023 Nhập nhiều PDF: đọc trước cả lô (`pdf.check_batch`) và hỏi một lần; backend mặc định bỏ PDF lệch mã
+Date: 2026-12-04 · Status: Active · Scope: pdf-batch, pdf-style-check, ui-csharp (ActionsSection, UiMessage) · From: F-018 (người dùng quyết)
+Why: không tạo sheet sai rồi bắt xóa tay (D-020 không tự xóa sheet). Hộp 3 nút Bỏ file lệch mã / Vẫn nhập hết / Hủy; `import_batch` tự so lại từng PDF với `style_mismatch` = skip (mặc định) hoặc import, nên vẫn an toàn khi file đổi giữa lúc kiểm và lúc nhập.
+Rejected: tự bỏ không hỏi; vẫn nhập rồi chỉ cảnh báo trong tổng kết; hỏi từng PDF (D-019).

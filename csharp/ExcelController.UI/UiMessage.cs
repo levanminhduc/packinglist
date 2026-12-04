@@ -7,6 +7,13 @@ public enum SaveChoice
     Cancel,
 }
 
+public enum StyleMismatchChoice
+{
+    SkipMismatched,
+    ImportAll,
+    Cancel,
+}
+
 public static class UiMessage
 {
     public static void Info(IWin32Window owner, string text) =>
@@ -40,5 +47,26 @@ public static class UiMessage
         if (pressed == save) return SaveChoice.Save;
         if (pressed == dontSave) return SaveChoice.DontSave;
         return SaveChoice.Cancel;
+    }
+
+    public static StyleMismatchChoice AskStyleMismatch(IWin32Window owner, string text)
+    {
+        var skip = new TaskDialogButton("Bỏ file lệch mã");
+        var importAll = new TaskDialogButton("Vẫn nhập hết");
+        var cancel = new TaskDialogButton("Hủy");
+        var page = new TaskDialogPage
+        {
+            Caption = "Cảnh báo",
+            Heading = "Có file PDF khác mã hàng với file Excel đang mở",
+            Text = text,
+            Icon = TaskDialogIcon.Warning,
+            AllowCancel = true,
+            Buttons = { skip, importAll, cancel },
+        };
+
+        var pressed = TaskDialog.ShowDialog(owner, page);
+        if (pressed == skip) return StyleMismatchChoice.SkipMismatched;
+        if (pressed == importAll) return StyleMismatchChoice.ImportAll;
+        return StyleMismatchChoice.Cancel;
     }
 }

@@ -6,6 +6,7 @@ from backend import quantity_service
 from backend.box_service import EXPORT_STEPS, BoxExportSession, build_validation_message
 from backend.errors import RpcError
 from backend.pdf_service import FIRST_WRITE_STEP, IMPORT_STEPS, PdfImportSession
+from backend.pdf_style_check import build_style_mismatch_message, open_workbook_path
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ CLEAN_STEP = "Dọn sheet mới"
 EXPORT_STEP = "Xuất danh sách thùng"
 
 GONE_CODES = frozenset({"EXCEL_GONE", "WORKBOOK_GONE", "NO_WORKBOOK"})
+STYLE_MISMATCH_MODES = frozenset({"skip", "import"})
 
 ProgressCallback = Callable[[int, int, str], None]
 
@@ -46,6 +48,25 @@ def build_duplicate_message(sheet_name: str, duplicates: Dict[str, List[int]]) -
     )
 
 
+def check_batch_request(
+    session: Any, paths: List[str], source_sheet: str, style_mismatch: str
+) -> None:
+    if not paths:
+        raise RpcError("COMMAND_FAILED", "Chưa chọn file PDF nào để nhập.")
+    if style_mismatch not in STYLE_MISMATCH_MODES:
+        raise RpcError("COMMAND_FAILED", f"Chế độ xử lý PDF lệch mã hàng '{style_mismatch}' không hợp lệ.")
+    manager = session.manager
+    if source_sheet not in manager.get_sheet_names():
+        raise RpcError(
+            "COMMAND_FAILED", f"Không tìm thấy sheet nguồn '{source_sheet}' trong file Excel."
+        )
+    with session.domain_errors():
+        manager.switch_sheet(source_sheet)
+    duplicates = session.detect_duplicates({})["duplicates"]
+    if duplicates:
+        raise RpcError("COMMAND_FAILED", build_duplicate_message(source_sheet, duplicates))
+
+
 def build_summary(
     total: int, done_count: int, failed_count: int, notes: List[str]
 ) -> Dict[str, str]:
@@ -73,11 +94,13 @@ class PdfBatchRunner:
         paths: List[str],
         source_sheet: str,
         progress: Optional[ProgressCallback] = None,
+        style_mismatch: str = "skip",
     ):
         self.session = session
         self.paths = paths
         self.source_sheet = source_sheet
         self.progress = progress
+        self.style_mismatch = style_mismatch
         self.index = 0
         self.items: List[Dict[str, Any]] = []
         self.created: List[str] = []
@@ -164,6 +187,7 @@ class PdfBatchRunner:
         data = self._read_pdf(path)
         item["po_number"] = data["po_number"]
         self._collect_pdf_warnings(data, item["warnings"])
+        self._collect_style_warning(data, item)
         self._make_sheet(data["po_number"], item)
         self._clean_sheet(item)
         selected = self._import_sizes(data)
@@ -171,7 +195,11 @@ class PdfBatchRunner:
 
     def _read_pdf(self, path: str) -> Dict[str, Any]:
         self._report(IMPORT_STEPS[0])
-        data = self._call(IMPORT_STEPS[0], self.session.parse_pdf, {"path": path})
+        data = self._call(
+            IMPORT_STEPS[0],
+            self.session.parse_pdf,
+            {"path": path, "allow_style_mismatch": self.style_mismatch == "import"},
+        )
         if not str(data["po_number"] or "").strip():
             raise _StepFailure(IMPORT_STEPS[1], "Không tìm thấy số PO trong file PDF.")
         if not data["size_quantities"]:
@@ -189,6 +217,16 @@ class PdfBatchRunner:
                 f"Tổng số lượng các size ({data['total_quantity']:,}) lệch với "
                 f"Order total trong PDF ({data['ordertotal_from_pdf']:,})."
             )
+
+    def _collect_style_warning(self, data: Dict[str, Any], item: Dict[str, Any]) -> None:
+        if not data["style_mismatch"]:
+            return
+        workbook_name = Path(open_workbook_path(self.session)).name
+        item["warnings"].append(
+            build_style_mismatch_message(
+                item["file_name"], data["style_code"], workbook_name, data["workbook_style"]
+            )
+        )
 
     @staticmethod
     def _call(step: str, action: Callable[..., Any], *args: Any) -> Any:

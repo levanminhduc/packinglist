@@ -31,6 +31,7 @@ COMMANDS: Dict[str, str] = {
     "pdf.parse": "parse_pdf",
     "pdf.apply_import": "apply_import",
     "pdf.import_batch": "import_batch",
+    "pdf.check_batch": "check_batch",
 
     "config.get": "get_config",
     "config.set": "set_config",
@@ -44,6 +45,7 @@ LONG_RUNNING_METHODS = PROGRESS_METHODS | frozenset({
     "session.open_file",
     "session.prepare_copied_sheet",
     "pdf.parse",
+    "pdf.check_batch",
 })
 
 

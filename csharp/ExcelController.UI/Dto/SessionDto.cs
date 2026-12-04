@@ -103,13 +103,26 @@ public sealed record PdfParseResult(
     int total_quantity,
     string source_file,
     int? ordertotal_from_pdf,
-    bool quantity_mismatch);
+    bool quantity_mismatch,
+    string? style_code = null,
+    string? workbook_style = null,
+    bool style_mismatch = false);
 
 public sealed record PdfImportResult(
     int written_count,
     int hidden_count,
     List<List<object>> inserted,
     string status,
+    string message);
+
+public sealed record PdfStyleMismatchItem(
+    string file_name,
+    string style_code);
+
+public sealed record PdfBatchCheckResult(
+    string? workbook_style,
+    List<PdfStyleMismatchItem> mismatched,
+    int matched_count,
     string message);
 
 public sealed record PdfBatchItem(

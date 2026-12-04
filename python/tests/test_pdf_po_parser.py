@@ -29,6 +29,7 @@ class TestPDFPOData:
         assert data.source_file == ""
         assert data.ordertotal_from_pdf is None
         assert data.quantity_mismatch is False
+        assert data.style_code == ""
 
 
 class TestPOExtraction:
@@ -72,6 +73,18 @@ class TestColorExtraction:
         text = "No article numbers here"
         with pytest.raises(RuntimeError, match="Không tìm thấy Article Number"):
             PDFPOParser._extract_color_code(text)
+
+
+class TestStyleExtraction:
+
+    def test_extract_style_from_article_no(self):
+        text = "000010 42306604003 AW HV Toolvest CL1 10 33.586 335.86 USD"
+        assert PDFPOParser._extract_style_code(text) == "4230"
+
+    def test_extract_style_other_article_keeps_color(self):
+        text = "000010 62183104046 AW Stretch Trousers 60 20.290 1217.40 USD"
+        assert PDFPOParser._extract_style_code(text) == "6218"
+        assert PDFPOParser._extract_color_code(text) == "3104"
 
 
 class TestSizeQuantityExtraction:
